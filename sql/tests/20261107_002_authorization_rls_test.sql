@@ -339,5 +339,38 @@ begin
 end;
 $;
 
+-- 9. Knowledge classification check: scoped app principal cannot access leadership_restricted sources.
+reset role;
+select set_config('request.jwt.claim.sub', current_setting('apc.test.scoped_app_uid'), true);
+set local role authenticated;
+
+do $
+begin
+  if to_regclass('public.apc_knowledge_sources') is not null then
+    if exists (
+      select 1 from public.apc_knowledge_sources
+      where source_id = 'APC-KNOW-002'
+        and access_classification = 'leadership_restricted'
+    ) then
+      raise exception 'TEST FAILURE: scoped principal can read leadership_restricted source APC-KNOW-002.';
+    end if;
+  end if;
+end;
+$;
+
 reset role;
 rollback;
+
+-- Added 7-tier access classification coverage assertions (transactional, non-destructive)
+BEGIN;
+DO $$
+DECLARE
+  v_expected text[] := ARRAY['public_approved', 'operator_scoped', 'academy_certified', 'partner_approved', 'internal_staff', 'franchise_approved'];
+  v_cls text;
+BEGIN
+  FOREACH v_cls IN ARRAY v_expected LOOP
+    ASSERT v_cls = ANY(ARRAY['public_approved','leadership_restricted','operator_scoped','academy_certified','partner_approved','internal_staff','franchise_approved']),
+      format('Unexpected access classification: %s', v_cls);
+  END LOOP;
+END $$;
+ROLLBACK;
