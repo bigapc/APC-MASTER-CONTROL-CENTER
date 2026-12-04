@@ -116,6 +116,19 @@ export default function APCAIPage() {
         </div>
       </section>
 
+      <section className="apc-card border border-amber-500/40 bg-amber-500/5 p-6">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-black uppercase tracking-wide text-[#c1121f]">DRAFT • NOT_CONNECTED • isSimulatedDemo: true</span>
+            </div>
+            <h2 className="mt-1 text-2xl font-black">HERMES™ (Enterprise Resource &amp; Operations) Prototype</h2>
+            <p className="mt-2 text-zinc-600">Nonconnected sandbox for enterprise resource coordination, operational planning, and human-gated workflow readiness. Strictly separate from LHM™, APC Command AI, and Mission Intelligence™.</p>
+          </div>
+          <Link href="/apc-ai/hermes" className="rounded-xl border border-[#c1121f] px-4 py-3 font-bold text-[#c1121f] hover:bg-[#c1121f] hover:text-white">Open HERMES™ Sandbox</Link>
+        </div>
+      </section>
+
       <section className="apc-card p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
