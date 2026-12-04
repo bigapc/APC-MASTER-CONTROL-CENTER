@@ -320,5 +320,24 @@ begin
 end;
 $$;
 
+-- 8. Scoped app principal: denied cross-application control_center access and other principals.
+reset role;
+select set_config('request.jwt.claim.sub', current_setting('apc.test.scoped_app_uid'), true);
+set local role authenticated;
+
+do $
+begin
+  if public.check_principal_permission('apc_control_center', 'application.access') then
+    raise exception 'TEST FAILURE: scoped safeconnect principal was granted apc_control_center access.';
+  end if;
+
+  if (select count(*) from public.apc_principals) <> 1
+      or (select count(*) from public.apc_principals
+          where id = current_setting('apc.test.scoped_app_principal_id')::uuid) <> 1 then
+    raise exception 'TEST FAILURE: scoped principal could read other principals.';
+  end if;
+end;
+$;
+
 reset role;
 rollback;
