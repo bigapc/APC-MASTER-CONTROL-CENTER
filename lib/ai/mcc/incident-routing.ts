@@ -109,13 +109,13 @@ function resolvePrimaryCompanion(
   if (
     normalizedScope.includes('knowledge') ||
     normalizedScope.includes('registry') ||
-    category === 'KNOWLEDGE_SYNC'
+    category === 'KNOWLEDGE_SYNC' ||
+    category === 'GOVERNANCE_POLICY'
   ) {
     return 'MISSION_INTELLIGENCE';
   }
   if (
     category === 'GUARDRAIL_BOUNDARY' ||
-    category === 'GOVERNANCE_POLICY' ||
     category === 'QUEUE_BACKLOG'
   ) {
     return 'LHM';

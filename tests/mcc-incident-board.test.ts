@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  buildMccIncidentAuditEntry,
   canTransitionMccIncidentStatus,
   buildMccIncidentBoard,
   routeMccIncident,
@@ -172,9 +173,9 @@ describe('lib/ai/mcc/incident-routing companion routing and board summary', () =
       LOW: 1,
     });
     assert.deepEqual(summary.byCompanion, {
-      LHM: 3,
+      LHM: 2,
       HERMES: 1,
-      MISSION_INTELLIGENCE: 0,
+      MISSION_INTELLIGENCE: 1,
     });
     assert.deepEqual(
       summary.routes.map((route) => ({
@@ -314,5 +315,176 @@ describe('lib/ai/mcc/incident-routing companion routing and board summary', () =
       return;
     }
     assert.equal(result.check.reason, 'Incident is already in AWAITING_HUMAN_REVIEW status.');
+  });
+
+  it('enforces transition rules for boundary incidents, approval requirements, and resolved reopening', () => {
+    const openBoundary = makeIncident({
+      incidentId: 'inc-guard-401',
+      title: 'Boundary incident in OPEN state',
+      targetScope: 'apc-mcc/guardrails',
+      category: 'GUARDRAIL_BOUNDARY',
+      severity: 'HIGH',
+      status: 'OPEN',
+      requiresHumanApproval: true,
+    });
+
+    assert.equal(
+      canTransitionMccIncidentStatus(openBoundary, 'OPEN').allowed,
+      false,
+    );
+    const directResolveCheck = canTransitionMccIncidentStatus(
+      openBoundary,
+      'RESOLVED',
+    );
+    assert.equal(directResolveCheck.allowed, false);
+    assert.match(directResolveCheck.reason, /AWAITING_HUMAN_REVIEW/);
+    assert.equal(
+      canTransitionMccIncidentStatus(
+        openBoundary,
+        'AWAITING_HUMAN_REVIEW',
+      ).allowed,
+      true,
+    );
+
+    const noApprovalNeeded = makeIncident({
+      incidentId: 'inc-guard-402',
+      title: 'Queue item without human approval flag',
+      targetScope: 'apc-mcc/queue',
+      category: 'QUEUE_BACKLOG',
+      severity: 'LOW',
+      status: 'OPEN',
+      requiresHumanApproval: false,
+    });
+    assert.equal(
+      canTransitionMccIncidentStatus(
+        noApprovalNeeded,
+        'AWAITING_HUMAN_REVIEW',
+      ).allowed,
+      false,
+    );
+    assert.equal(
+      canTransitionMccIncidentStatus(noApprovalNeeded, 'RESOLVED').allowed,
+      true,
+    );
+
+    const resolvedIncident = makeIncident({
+      incidentId: 'inc-guard-403',
+      title: 'Already resolved incident',
+      targetScope: 'apc-mcc/hermes-queue',
+      category: 'CONNECTOR_DEGRADED',
+      severity: 'MEDIUM',
+      status: 'RESOLVED',
+      requiresHumanApproval: true,
+    });
+    assert.equal(
+      canTransitionMccIncidentStatus(resolvedIncident, 'TRIAGED').allowed,
+      false,
+    );
+    assert.equal(
+      canTransitionMccIncidentStatus(resolvedIncident, 'OPEN').allowed,
+      true,
+    );
+  });
+
+  it('creates an audit entry for allowed transitions without mutating the source incident', () => {
+    const sourceIncident: MccOperationalIncident = Object.freeze(
+      makeIncident({
+        incidentId: 'inc-trans-501',
+        title: 'Hermes scope incident for review',
+        targetScope: 'apc-mcc/hermes-queue',
+        category: 'CONNECTOR_DEGRADED',
+        severity: 'HIGH',
+        status: 'OPEN',
+        requiresHumanApproval: true,
+        isSimulatedContext: true,
+      }),
+    );
+
+    const result = transitionMccIncidentStatus(
+      sourceIncident,
+      'AWAITING_HUMAN_REVIEW',
+      {
+        entryId: 'aud-501-a',
+        actorKind: 'OPERATOR',
+        actorId: 'ap-lead',
+        occurredAt: '2026-12-05T09:00:00.000Z',
+        note: 'Escalated to human reviewer for approval check.',
+      },
+    );
+
+    assert.equal(result.ok, true);
+    if (!result.ok) {
+      return;
+    }
+
+    assert.equal(sourceIncident.status, 'OPEN');
+    assert.equal(result.incident.status, 'AWAITING_HUMAN_REVIEW');
+    assert.notStrictEqual(result.incident, sourceIncident);
+    assert.deepEqual(result.auditEntry, {
+      entryId: 'aud-501-a',
+      incidentId: 'inc-trans-501',
+      actorKind: 'OPERATOR',
+      actorId: 'ap-lead',
+      action: 'STATUS_OPEN_TO_AWAITING_HUMAN_REVIEW',
+      fromStatus: 'OPEN',
+      toStatus: 'AWAITING_HUMAN_REVIEW',
+      primaryCompanion: 'HERMES',
+      targetScope: 'apc-mcc/hermes-queue',
+      requiresHumanApproval: true,
+      isSimulatedContext: true,
+      autoDispatchAllowed: false,
+      occurredAt: '2026-12-05T09:00:00.000Z',
+      note: 'Escalated to human reviewer for approval check.',
+    });
+
+    const sameStatusIncident: MccOperationalIncident = {
+      ...sourceIncident,
+      status: 'AWAITING_HUMAN_REVIEW',
+    };
+    const deniedNoOp = transitionMccIncidentStatus(
+      sameStatusIncident,
+      'AWAITING_HUMAN_REVIEW',
+      {
+        entryId: 'aud-501-b',
+        actorKind: 'SYSTEM_GUARD',
+        actorId: 'mcc-guard',
+        occurredAt: '2026-12-05T09:05:00.000Z',
+        note: 'Attempted duplicate status transition.',
+      },
+    );
+    assert.equal(deniedNoOp.ok, false);
+  });
+
+  it('builds standalone audit entries with routing details and no dispatch authority', () => {
+    const incident: MccOperationalIncident = Object.freeze(
+      makeIncident({
+        incidentId: 'inc-aud-601',
+        title: 'Registry sync inspection',
+        targetScope: 'apc-mcc/knowledge-registry',
+        category: 'KNOWLEDGE_SYNC',
+        severity: 'MEDIUM',
+        status: 'TRIAGED',
+        requiresHumanApproval: true,
+        isSimulatedContext: false,
+      }),
+    );
+
+    const entry = buildMccIncidentAuditEntry({
+      entryId: 'aud-601-1',
+      incident,
+      fromStatus: 'OPEN',
+      toStatus: 'TRIAGED',
+      actorKind: 'COMPANION_ROUTER',
+      actorId: 'router-v1',
+      action: 'TRIAGE_ASSIGNED',
+      occurredAt: '2026-12-05T10:00:00.000Z',
+      note: 'Assigned to Mission Intelligence for registry review.',
+    });
+
+    assert.equal(incident.status, 'TRIAGED');
+    assert.equal(entry.primaryCompanion, 'MISSION_INTELLIGENCE');
+    assert.equal(entry.autoDispatchAllowed, false);
+    assert.equal(entry.fromStatus, 'OPEN');
+    assert.equal(entry.toStatus, 'TRIAGED');
   });
 });
