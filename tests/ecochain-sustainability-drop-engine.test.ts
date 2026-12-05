@@ -146,13 +146,37 @@ describe('lib/ecochain/sustainability-drop-engine progression, onboarding, and w
       },
     ];
 
+    const participants = [
+      'participant-b',
+      ' participant-a ',
+      'participant-a',
+      ' ',
+    ];
+    const requiredModules = [' module-2 ', 'module-1', 'module-1', ''];
+    const eventIds = events.map((event) => event.eventId);
     const completion = summarizeEcoChainWorkbookCompletion(
       'cohort-2026',
-      ['participant-b', ' participant-a ', 'participant-a', ' '],
+      participants,
       events,
-      [' module-2 ', 'module-1', 'module-1', ''],
+      requiredModules,
     );
 
+    assert.deepEqual(participants, [
+      'participant-b',
+      ' participant-a ',
+      'participant-a',
+      ' ',
+    ]);
+    assert.deepEqual(requiredModules, [
+      ' module-2 ',
+      'module-1',
+      'module-1',
+      '',
+    ]);
+    assert.deepEqual(
+      events.map((event) => event.eventId),
+      eventIds,
+    );
     assert.deepEqual(completion, {
       cohortId: 'cohort-2026',
       requiredModuleIds: ['module-1', 'module-2'],
@@ -230,6 +254,67 @@ describe('lib/ecochain/sustainability-drop-engine progression, onboarding, and w
       ['participant-a', 'participant-b'],
     );
     assert.equal(rollup.workbookCompletion.completionRatePercent, 100);
+  });
+
+  it('rolls up cohort totals across all three progression tiers', () => {
+    const events: readonly EcoChainRecyclingEvent[] = Object.freeze([
+      {
+        eventId: 'eco-tier-guardian',
+        participantId: 'p-guardian',
+        actionType: 'ALUMINUM_RECYCLE',
+        materialWeightKg: 40,
+        workbookModuleId: 'module-1',
+        recordedAtIso: '2026-12-04T08:00:00.000Z',
+        verifiedIn3dSim: true,
+      },
+      {
+        eventId: 'eco-tier-trailblazer',
+        participantId: 'p-trailblazer',
+        actionType: 'ALUMINUM_RECYCLE',
+        materialWeightKg: 15,
+        workbookModuleId: 'module-1',
+        recordedAtIso: '2026-12-04T09:00:00.000Z',
+        verifiedIn3dSim: false,
+      },
+      {
+        eventId: 'eco-tier-seedling',
+        participantId: 'p-seedling',
+        actionType: 'PAPER_CARDBOARD_RECYCLE',
+        materialWeightKg: 5,
+        recordedAtIso: '2026-12-04T10:00:00.000Z',
+        verifiedIn3dSim: false,
+      },
+    ]);
+    const eventIds = events.map((event) => event.eventId);
+
+    const rollup = buildEcoChainCohortRollup({
+      cohortId: 'cohort-winter-2026',
+      participantIds: ['p-trailblazer', 'p-seedling', 'p-guardian'],
+      events,
+      requiredWorkbookModuleIds: ['module-1'],
+    });
+
+    assert.equal(rollup.participantCount, 3);
+    assert.equal(rollup.totalEvents, 3);
+    assert.equal(rollup.verified3dEvents, 1);
+    assert.equal(rollup.totalMaterialKg, 60);
+    assert.equal(rollup.totalEcoPoints, 1700);
+    assert.equal(rollup.estimatedCo2eSavedKg, 451);
+    assert.deepEqual(rollup.tierCounts, {
+      SEEDLING: 1,
+      TRAILBLAZER: 1,
+      CHAIN_GUARDIAN: 1,
+    });
+    assert.deepEqual(
+      rollup.participantSummaries.map((summary) => summary.participantId),
+      ['p-guardian', 'p-seedling', 'p-trailblazer'],
+    );
+    assert.equal(rollup.workbookCompletion.completedAllModulesCount, 2);
+    assert.equal(rollup.workbookCompletion.completionRatePercent, 66.67);
+    assert.deepEqual(
+      events.map((event) => event.eventId),
+      eventIds,
+    );
   });
 
   it('returns zeroed cohort and workbook summaries for empty participants', () => {
