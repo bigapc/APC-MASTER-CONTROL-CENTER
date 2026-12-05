@@ -12,7 +12,7 @@ test('returns an empty summary for an empty queue', () => {
   });
 });
 
-test('aggregates safety and pending counts per companion, target scope, and simulated-demo guard state', () => {
+test('aggregates safety and pending counts per companion, target scope, and mode guard state', () => {
   const safeDemoHermes = createDraftApprovalPacket({
     packetId: 'pkt-csmg-3801',
     companion: 'HERMES',
@@ -47,7 +47,7 @@ test('aggregates safety and pending counts per companion, target scope, and simu
     {
       companion: 'HERMES',
       targetScope: 'apc-mcc/hermes-queue',
-      isSimulatedDemoGuardActive: true,
+      isModeGuardActive: true,
       totalCount: 1,
       safeDraftCount: 1,
       unsafeCount: 0,
@@ -56,7 +56,7 @@ test('aggregates safety and pending counts per companion, target scope, and simu
     {
       companion: 'LHM',
       targetScope: 'apc-mcc/leadership-pilot',
-      isSimulatedDemoGuardActive: true,
+      isModeGuardActive: true,
       totalCount: 2,
       safeDraftCount: 1,
       unsafeCount: 1,
@@ -65,7 +65,7 @@ test('aggregates safety and pending counts per companion, target scope, and simu
   ]);
 });
 
-test('sorts by companion, target scope, then simulated-demo guard descending and preserves input order', () => {
+test('sorts by companion, target scope, then mode guard descending and preserves input order', () => {
   const unsafeNonDemoMissionIntel: HumanApprovalPacket = {
     ...createDraftApprovalPacket({
       packetId: 'pkt-csmg-3804',
@@ -99,7 +99,7 @@ test('sorts by companion, target scope, then simulated-demo guard descending and
     {
       companion: 'MISSION_INTELLIGENCE',
       targetScope: 'apc-mcc/knowledge-registry',
-      isSimulatedDemoGuardActive: true,
+      isModeGuardActive: true,
       totalCount: 1,
       safeDraftCount: 1,
       unsafeCount: 0,
@@ -108,7 +108,7 @@ test('sorts by companion, target scope, then simulated-demo guard descending and
     {
       companion: 'MISSION_INTELLIGENCE',
       targetScope: 'apc-mcc/knowledge-registry',
-      isSimulatedDemoGuardActive: false,
+      isModeGuardActive: false,
       totalCount: 1,
       safeDraftCount: 0,
       unsafeCount: 1,
@@ -138,7 +138,7 @@ test('inspects duplicate packet IDs independently', () => {
     {
       companion: 'LHM',
       targetScope: 'apc-mcc/leadership-pilot',
-      isSimulatedDemoGuardActive: true,
+      isModeGuardActive: true,
       totalCount: 2,
       safeDraftCount: 1,
       unsafeCount: 1,

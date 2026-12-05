@@ -9,7 +9,7 @@ export type QueueCompanionScopeModeGuardScopeKey =
 export interface QueueCompanionScopeModeGuardSummaryRow {
   readonly companion: QueueCompanionScopeModeGuardCompanionKey;
   readonly targetScope: QueueCompanionScopeModeGuardScopeKey;
-  readonly isSimulatedDemoGuardActive: boolean;
+  readonly isModeGuardActive: boolean;
   readonly totalCount: number;
   readonly safeDraftCount: number;
   readonly unsafeCount: number;
@@ -25,7 +25,7 @@ export interface QueueCompanionScopeModeGuardSummary {
 interface QueueCompanionScopeModeGuardTally {
   companion: QueueCompanionScopeModeGuardCompanionKey;
   targetScope: QueueCompanionScopeModeGuardScopeKey;
-  isSimulatedDemoGuardActive: boolean;
+  isModeGuardActive: boolean;
   totalCount: number;
   safeDraftCount: number;
   unsafeCount: number;
@@ -40,11 +40,11 @@ export function buildQueueCompanionScopeModeGuardSummary(
   for (const packet of packets) {
     const companion = packet.companion;
     const targetScope = packet.targetScope;
-    const isSimulatedDemoGuardActive = Boolean(packet.isSimulatedDemo);
+    const isModeGuardActive = packet.isSimulatedDemo === true;
     const key = JSON.stringify([
       companion,
       targetScope,
-      isSimulatedDemoGuardActive,
+      isModeGuardActive,
     ]);
 
     let bucket = tally.get(key);
@@ -52,7 +52,7 @@ export function buildQueueCompanionScopeModeGuardSummary(
       bucket = {
         companion,
         targetScope,
-        isSimulatedDemoGuardActive,
+        isModeGuardActive,
         totalCount: 0,
         safeDraftCount: 0,
         unsafeCount: 0,
@@ -86,14 +86,13 @@ export function buildQueueCompanionScopeModeGuardSummary(
         return byScope;
       }
       return (
-        Number(b.isSimulatedDemoGuardActive) -
-        Number(a.isSimulatedDemoGuardActive)
+        Number(b.isModeGuardActive) - Number(a.isModeGuardActive)
       );
     })
     .map((bucket) => ({
       companion: bucket.companion,
       targetScope: bucket.targetScope,
-      isSimulatedDemoGuardActive: bucket.isSimulatedDemoGuardActive,
+      isModeGuardActive: bucket.isModeGuardActive,
       totalCount: bucket.totalCount,
       safeDraftCount: bucket.safeDraftCount,
       unsafeCount: bucket.unsafeCount,
