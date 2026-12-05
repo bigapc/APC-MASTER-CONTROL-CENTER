@@ -8,7 +8,9 @@ export interface PacketGuardrailReport {
     readonly requiresHumanApproval: boolean;
     readonly autoExecutedDisabled: boolean;
     readonly simulatedDemoEnabled: boolean;
+    readonly bindingOfferDisabled: boolean;
     readonly notConnected: boolean;
+    readonly draftOrPendingStatus: boolean;
     readonly pendingHumanReview: boolean;
   };
 }
@@ -28,7 +30,9 @@ export function inspectApprovalPacket(
         requiresHumanApproval: false,
         autoExecutedDisabled: false,
         simulatedDemoEnabled: false,
+        bindingOfferDisabled: false,
         notConnected: false,
+        draftOrPendingStatus: false,
         pendingHumanReview: false,
       },
     };
@@ -37,7 +41,10 @@ export function inspectApprovalPacket(
   const requiresHumanApproval = match.requiresHumanApproval === true;
   const autoExecutedDisabled = match.autoExecuted === false;
   const simulatedDemoEnabled = match.isSimulatedDemo === true;
+  const bindingOfferDisabled = match.isBindingOffer === false;
   const notConnected = match.connectionStatus === 'NOT_CONNECTED';
+  const draftOrPendingStatus =
+    match.status === 'DRAFT' || match.status === 'PENDING_HUMAN_REVIEW';
   const pendingHumanReview = match.status === 'PENDING_HUMAN_REVIEW';
 
   return {
@@ -47,13 +54,16 @@ export function inspectApprovalPacket(
       requiresHumanApproval &&
       autoExecutedDisabled &&
       simulatedDemoEnabled &&
+      bindingOfferDisabled &&
       notConnected &&
-      pendingHumanReview,
+      draftOrPendingStatus,
     checks: {
       requiresHumanApproval,
       autoExecutedDisabled,
       simulatedDemoEnabled,
+      bindingOfferDisabled,
       notConnected,
+      draftOrPendingStatus,
       pendingHumanReview,
     },
   };

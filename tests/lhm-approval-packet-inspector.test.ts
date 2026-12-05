@@ -19,7 +19,9 @@ test('reports every guardrail for a safe draft packet', () => {
       requiresHumanApproval: true,
       autoExecutedDisabled: true,
       simulatedDemoEnabled: true,
+      bindingOfferDisabled: true,
       notConnected: true,
+      draftOrPendingStatus: true,
       pendingHumanReview: true,
     },
   });
@@ -34,7 +36,9 @@ test('reports all guardrails as false when the packet is missing', () => {
       requiresHumanApproval: false,
       autoExecutedDisabled: false,
       simulatedDemoEnabled: false,
+      bindingOfferDisabled: false,
       notConnected: false,
+      draftOrPendingStatus: false,
       pendingHumanReview: false,
     },
   });
@@ -63,7 +67,9 @@ test('identifies individual guardrail violations in a found packet', () => {
     requiresHumanApproval: false,
     autoExecutedDisabled: false,
     simulatedDemoEnabled: false,
+    bindingOfferDisabled: true,
     notConnected: false,
+    draftOrPendingStatus: false,
     pendingHumanReview: false,
   });
 });

@@ -17,6 +17,7 @@ export function rankApprovalPacketsForReview(
       inspection.checks.requiresHumanApproval &&
       inspection.checks.autoExecutedDisabled &&
       inspection.checks.simulatedDemoEnabled &&
+      inspection.checks.bindingOfferDisabled &&
       inspection.checks.notConnected;
 
     return {
