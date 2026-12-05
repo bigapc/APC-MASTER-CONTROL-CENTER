@@ -1,4 +1,6 @@
-import { APC_KNOWLEDGE_SOURCE_REGISTRY, type AccessClassification, type ApcKnowledgeSource } from "../../bot-studio/catalog";
+import { LHM_KNOWLEDGE_REGISTRY } from './knowledge-registry.ts';
+import type { AccessClassification } from '../../bot-studio/catalog.ts';
+import type { LhmKnowledgeSourceRecord } from './knowledge-registry.ts';
 
 export const LHM_MEMORY_META = {
   companion: "LHM™",
@@ -36,10 +38,12 @@ export const LHM_ENVIRONMENT_POLICIES: Record<LhmEnvironment, LhmMemoryBoundaryP
 };
 
 export function getAuthorizedLhmKnowledgeSources(
-  grantedClassifications: AccessClassification[],
+  grantedClassifications: readonly AccessClassification[],
   isLeadershipPilotAuthorized: boolean,
-): ApcKnowledgeSource[] {
+): LhmKnowledgeSourceRecord[] {
   if (!isLeadershipPilotAuthorized) return [];
   const allowed = new Set<AccessClassification>(grantedClassifications);
-  return APC_KNOWLEDGE_SOURCE_REGISTRY.filter((src) => allowed.has(src.classification));
+  return LHM_KNOWLEDGE_REGISTRY.filter((src) =>
+    allowed.has(src.accessClassification),
+  );
 }

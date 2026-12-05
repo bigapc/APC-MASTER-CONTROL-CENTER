@@ -1,3 +1,5 @@
+import type { LhmKnowledgeSourceRecord } from './knowledge-registry.ts';
+
 export type LhmConnectionStatus = 'NOT_CONNECTED';
 export type LhmRecordStatus = 'DRAFT';
 export type LhmWorkspaceType = 'personal' | 'organizational';
@@ -15,15 +17,7 @@ export interface LhmInteractionMode {
   isSimulatedDemo: true;
 }
 
-export interface LhmKnowledgeSource {
-  id: string;
-  title: string;
-  domain: 'governance' | 'operations' | 'leadership' | 'academy' | 'sustainability';
-  summary: string;
-  recordStatus: LhmRecordStatus;
-  integrationStatus: LhmConnectionStatus;
-  isSimulatedDemo: true;
-}
+export type LhmKnowledgeSource = LhmKnowledgeSourceRecord;
 
 export interface LhmPrivacyBoundary {
   workspace: LhmWorkspaceType;

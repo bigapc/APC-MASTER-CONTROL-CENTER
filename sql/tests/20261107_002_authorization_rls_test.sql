@@ -4,7 +4,9 @@
 -- migrations have been applied. The test inserts fixture auth.users and schema
 -- rows, simulates authenticated JWT subjects, verifies positive grants, negative
 -- denials (expired, revoked, suspended, cross-entity, direct DML writes), and
--- rolls everything back cleanly.
+-- rolls everything back cleanly. Knowledge-source assertions run only when the
+-- optional knowledge-source and pricing tables are provisioned in the test harness.
+-- Pricing tiers are also covered by ../../tests/lhm-registry-pricing.test.ts.
 
 begin;
 
@@ -135,6 +137,115 @@ begin
   perform set_config('apc.test.ungranted_uid', ungranted_uid::text, true);
   perform set_config('apc.test.ungranted_principal_id', ungranted_principal_id::text, true);
   perform set_config('apc.test.application_entity_id', application_entity_id::text, true);
+end;
+$$;
+
+-- Verify optional knowledge-source fixtures and their RLS configuration as the
+-- test database owner, before simulating authenticated callers.
+do $$
+declare
+  v_rls_enabled boolean;
+  v_rls_forced boolean;
+begin
+  if to_regclass('public.apc_knowledge_sources') is null
+      and to_regclass('public.apc_pricing_catalog') is null then
+    raise notice 'Skipping registry/catalog SQL assertions: optional tables are not provisioned.';
+    return;
+  end if;
+
+  if to_regclass('public.apc_knowledge_sources') is not null then
+    select relrowsecurity, relforcerowsecurity
+    into v_rls_enabled, v_rls_forced
+    from pg_catalog.pg_class
+    where oid = 'public.apc_knowledge_sources'::regclass;
+
+    if v_rls_enabled is not true or v_rls_forced is not true then
+      raise exception 'TEST FAILURE: public.apc_knowledge_sources must have RLS enabled and forced.';
+    end if;
+  end if;
+
+  if to_regclass('public.apc_pricing_catalog') is not null then
+    select relrowsecurity, relforcerowsecurity
+    into v_rls_enabled, v_rls_forced
+    from pg_catalog.pg_class
+    where oid = 'public.apc_pricing_catalog'::regclass;
+
+    if v_rls_enabled is not true or v_rls_forced is not true then
+      raise exception 'TEST FAILURE: public.apc_pricing_catalog must have RLS enabled and forced.';
+    end if;
+  end if;
+
+  if to_regclass('public.apc_knowledge_sources') is not null then
+    if exists (
+      with expected(source_id, access_classification) as (
+        values
+          ('APC-KNOW-001', 'public_approved'),
+          ('APC-KNOW-002', 'leadership_restricted'),
+          ('APC-KNOW-003', 'operator_scoped'),
+          ('APC-KNOW-004', 'academy_certified'),
+          ('APC-KNOW-005', 'partner_approved'),
+          ('APC-KNOW-006', 'internal_staff'),
+          ('APC-KNOW-007', 'franchise_approved'),
+          ('APC-KNOW-008', 'operator_scoped')
+      )
+      select 1
+      from expected
+      left join public.apc_knowledge_sources as actual using (source_id)
+      where actual.source_id is null
+        or actual.access_classification is distinct from expected.access_classification
+        or actual.lifecycle_status is distinct from 'DRAFT'
+        or actual.connection_status is distinct from 'NOT_CONNECTED'
+        or actual.is_simulated_demo is not true
+    ) then
+      raise exception 'TEST FAILURE: APC-KNOW-001..008 metadata is missing, misclassified, or not simulated.';
+    end if;
+
+    if (
+      select count(*)
+      from public.apc_knowledge_sources
+      where source_id in (
+        'APC-KNOW-001', 'APC-KNOW-002', 'APC-KNOW-003', 'APC-KNOW-004',
+        'APC-KNOW-005', 'APC-KNOW-006', 'APC-KNOW-007', 'APC-KNOW-008'
+      )
+    ) <> 8 then
+      raise exception 'TEST FAILURE: expected exactly eight APC-KNOW source rows.';
+    end if;
+  end if;
+
+  if to_regclass('public.apc_pricing_catalog') is not null then
+    if exists (
+      with expected(tier_id, sku, simulated_monthly_usd, simulated_annual_usd) as (
+        values
+          ('tier-unit-starter', 'LHM-UNIT-STARTER-001', 99, 990),
+          ('tier-franchise-pro', 'LHM-FRANCHISE-PRO-002', 299, 2990),
+          ('tier-platform-suite', 'LHM-PLATFORM-SUITE-003', 149, 1490),
+          ('tier-paycard-connect', 'LHM-PAYCARD-CONNECT-004', 199, 1990)
+      )
+      select 1
+      from expected
+      left join public.apc_pricing_catalog as actual using (tier_id)
+      where actual.tier_id is null
+        or actual.sku is distinct from expected.sku
+        or actual.simulated_monthly_usd is distinct from expected.simulated_monthly_usd
+        or actual.simulated_annual_usd is distinct from expected.simulated_annual_usd
+        or actual.lifecycle_status is distinct from 'DRAFT'
+        or actual.connection_status is distinct from 'NOT_CONNECTED'
+        or actual.is_simulated_demo is not true
+    ) then
+      raise exception 'TEST FAILURE: draft pricing tier metadata or simulated demo boundaries are invalid.';
+    end if;
+
+    if (
+      select count(*)
+      from public.apc_pricing_catalog
+      where tier_id in (
+        'tier-unit-starter', 'tier-franchise-pro',
+        'tier-platform-suite', 'tier-paycard-connect'
+      )
+    ) <> 4 then
+      raise exception 'TEST FAILURE: expected exactly four draft pricing tiers.';
+    end if;
+  end if;
 end;
 $$;
 
@@ -339,38 +450,82 @@ begin
 end;
 $;
 
--- 9. Knowledge classification check: scoped app principal cannot access leadership_restricted sources.
+-- 9. Optional knowledge-source RLS checks for the operator-scoped SafeConnect principal.
 reset role;
 select set_config('request.jwt.claim.sub', current_setting('apc.test.scoped_app_uid'), true);
 set local role authenticated;
 
-do $
+do $$
 begin
   if to_regclass('public.apc_knowledge_sources') is not null then
+    if not row_security_active('public.apc_knowledge_sources'::regclass) then
+      raise exception 'TEST FAILURE: RLS is not active for authenticated on public.apc_knowledge_sources.';
+    end if;
+
+    perform set_config(
+      'request.jwt.claims',
+      jsonb_build_object(
+        'sub', current_setting('apc.test.scoped_app_uid'),
+        'role', 'authenticated',
+        'access_classification', 'public_approved',
+        'academy_certified', false
+      )::text,
+      true
+    );
+
+    if not exists (
+      select 1 from public.apc_knowledge_sources
+      where source_id = 'APC-KNOW-001'
+        and access_classification = 'public_approved'
+    ) then
+      raise exception 'TEST FAILURE: public_approved claim could not read APC-KNOW-001.';
+    end if;
+
     if exists (
       select 1 from public.apc_knowledge_sources
-      where source_id = 'APC-KNOW-002'
-        and access_classification = 'leadership_restricted'
+      where source_id in ('APC-KNOW-002', 'APC-KNOW-006')
     ) then
-      raise exception 'TEST FAILURE: scoped principal can read leadership_restricted source APC-KNOW-002.';
+      raise exception 'TEST FAILURE: public_approved claim read leadership_restricted or internal_staff sources.';
+    end if;
+
+    perform set_config(
+      'request.jwt.claims',
+      jsonb_build_object(
+        'sub', current_setting('apc.test.scoped_app_uid'),
+        'role', 'authenticated',
+        'access_classification', 'operator_scoped',
+        'academy_certified', false
+      )::text,
+      true
+    );
+
+    if not exists (
+      select 1 from public.apc_knowledge_sources
+      where source_id in ('APC-KNOW-003', 'APC-KNOW-008')
+        and access_classification = 'operator_scoped'
+      group by access_classification
+      having count(distinct source_id) = 2
+    ) then
+      raise exception 'TEST FAILURE: operator_scoped claim could not read APC-KNOW-003 and APC-KNOW-008.';
+    end if;
+
+    if exists (
+      select 1 from public.apc_knowledge_sources
+      where source_id in (
+        'APC-KNOW-002', 'APC-KNOW-004', 'APC-KNOW-005',
+        'APC-KNOW-006', 'APC-KNOW-007'
+      )
+    ) then
+      raise exception 'TEST FAILURE: operator_scoped claim read a restricted non-operator APC-KNOW source.';
     end if;
   end if;
+
+  if to_regclass('public.apc_pricing_catalog') is not null
+      and not row_security_active('public.apc_pricing_catalog'::regclass) then
+    raise exception 'TEST FAILURE: RLS is not active for authenticated on public.apc_pricing_catalog.';
+  end if;
 end;
-$;
+$$;
 
 reset role;
 rollback;
-
--- Added 7-tier access classification coverage assertions (transactional, non-destructive)
-BEGIN;
-DO $$
-DECLARE
-  v_expected text[] := ARRAY['public_approved', 'operator_scoped', 'academy_certified', 'partner_approved', 'internal_staff', 'franchise_approved'];
-  v_cls text;
-BEGIN
-  FOREACH v_cls IN ARRAY v_expected LOOP
-    ASSERT v_cls = ANY(ARRAY['public_approved','leadership_restricted','operator_scoped','academy_certified','partner_approved','internal_staff','franchise_approved']),
-      format('Unexpected access classification: %s', v_cls);
-  END LOOP;
-END $$;
-ROLLBACK;

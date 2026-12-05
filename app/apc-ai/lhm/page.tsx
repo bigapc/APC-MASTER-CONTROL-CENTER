@@ -5,10 +5,11 @@ import {
   LHM_INTERACTION_MODES,
   LHM_KNOWLEDGE_REGISTRY,
   LHM_PILOT_COHORT,
-  LHM_SUBSCRIPTION_TIERS,
+  LHM_DRAFT_PRICING_CATALOG,
   getLhmPrivacyBoundary,
   runSimulatedLhmSession,
 } from "@/lib/ai/lhm";
+import { LhmDemoReviewPanel } from "@/components/LhmDemoReviewPanel";
 
 type WorkspaceScope = "personal" | "organizational";
 
@@ -62,6 +63,8 @@ export default function LhmPrototypePage() {
           Mission Intelligence™.
         </p>
       </section>
+
+      <LhmDemoReviewPanel className="apc-card space-y-4 p-6" />
 
       {/* Workspace Isolation & Pilot Gate */}
       <section className="grid gap-5 lg:grid-cols-2">
@@ -132,7 +135,7 @@ export default function LhmPrototypePage() {
             />
           </div>
           <div className="space-y-1">
-            <p className="text-xs font-bold uppercase">Draft Knowledge Sources (APC-KNOW-001–008)</p>
+            <p className="text-xs font-bold uppercase">Draft Knowledge Sources (APC-KNOW-001–008 / 7 Access Classes)</p>
             <div className="grid grid-cols-2 gap-1.5 text-xs">
               {LHM_KNOWLEDGE_REGISTRY.map((src) => (
                 <label key={src.id} className="flex items-center gap-1.5 rounded border p-1.5">
@@ -142,7 +145,7 @@ export default function LhmPrototypePage() {
                     onChange={() => toggleSource(src.id)}
                   />
                   <span className="font-mono">{src.id}</span>
-                  <span className="truncate opacity-75">({src.classification})</span>
+                  <span className="truncate opacity-75">({src.accessClassification})</span>
                 </label>
               ))}
             </div>
@@ -172,11 +175,11 @@ export default function LhmPrototypePage() {
               <li key={item.id} className="rounded border p-2.5">
                 <div className="flex items-center justify-between font-bold">
                   <span>{item.id}: {item.title}</span>
-                  <span className="font-mono">{item.recordStatus}</span>
+                  <span className="font-mono">{item.lifecycleStatus}</span>
                 </div>
                 <p className="mt-1 text-zinc-600">{item.summary}</p>
                 <p className="mt-1 font-mono text-[11px] opacity-75">
-                  Classification: {item.classification} | Status: {item.integrationStatus}
+                  Owner: {item.owner} | Classification: {item.accessClassification} | Status: {item.connectionStatus}
                 </p>
               </li>
             ))}
@@ -184,15 +187,21 @@ export default function LhmPrototypePage() {
         </article>
 
         <article className="apc-card space-y-2 p-6">
-          <h2 className="text-lg font-black">Subscription Tiers (DRAFT_PLACEHOLDER — No Live Billing)</h2>
+          <h2 className="text-lg font-black">Pricing Catalog (Simulated — No Live Billing)</h2>
           <ul className="space-y-2 text-xs">
-            {LHM_SUBSCRIPTION_TIERS.map((tier) => (
-              <li key={tier.id} className="rounded border p-2.5">
+            {LHM_DRAFT_PRICING_CATALOG.map((entry) => (
+              <li key={entry.sku} className="rounded border p-2.5">
                 <div className="flex items-center justify-between font-bold">
-                  <span>{tier.name} ({tier.id})</span>
-                  <span className="font-mono">{tier.recordStatus} / {tier.integrationStatus}</span>
+                  <span>{entry.tierName} ({entry.sku})</span>
+                  <span className="font-mono">{entry.lifecycleStatus} / {entry.connectionStatus}</span>
                 </div>
-                <p className="mt-1 text-zinc-600">{tier.audience} — {tier.billingModel}</p>
+                <p className="mt-1 text-zinc-600">{entry.summary}</p>
+                <p className="mt-1 font-mono">
+                  Simulated only: ${entry.simulatedMonthlyUsd}/month or ${entry.simulatedAnnualUsd}/year per {entry.billingUnit.replace('simulated_', '')}
+                </p>
+                <p className="mt-1 text-zinc-600">
+                  Access scope: {entry.accessScope.join(', ')} | Human approval required | Non-binding
+                </p>
               </li>
             ))}
           </ul>
