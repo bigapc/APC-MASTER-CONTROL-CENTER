@@ -43,3 +43,4 @@ export * from './queue-companion-scope-connection-guard-summary.ts';
 export * from './queue-companion-scope-draft-status-summary.ts';
 export * from './queue-companion-scope-binding-offer-summary.ts';
 export * from './queue-companion-scope-auto-exec-summary.ts';
+export * from './queue-companion-scope-mode-guard-summary.ts';
