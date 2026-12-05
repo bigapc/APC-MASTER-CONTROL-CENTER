@@ -10,6 +10,11 @@ export type EcoChainSponsorshipTier =
   | 'REGIONAL_SUSTAINABILITY_PARTNER'
   | 'CLIMATE_ACTION_ANCHOR';
 
+export type EcoChainWorkbookEdition =
+  | 'GLOBAL_WARMING_REVERSAL'
+  | 'VOL_2_CLOSER_TO_VICTORY'
+  | 'BOTH';
+
 export type EcoChainActionType =
   | 'ALUMINUM_RECYCLE'
   | 'PET_PLASTIC_RECYCLE'
@@ -43,10 +48,7 @@ export interface EcoChainSponsorOnboardingInput {
   readonly organizationName: string;
   readonly tier: EcoChainSponsorshipTier;
   readonly pledgedContributionUsd: number;
-  readonly targetWorkbookEdition:
-    | 'GLOBAL_WARMING_REVERSAL'
-    | 'VOL_2_CLOSER_TO_VICTORY'
-    | 'BOTH';
+  readonly targetWorkbookEdition: EcoChainWorkbookEdition;
   readonly sustainabilityCharterAccepted: boolean;
   readonly primaryContactEmail: string;
 }
@@ -79,6 +81,36 @@ export interface EcoChainWinterDropSummary {
   readonly averageRecycledContentPercent: number;
   readonly totalInventoryValueUsd: number;
   readonly items: readonly EcoChainWinterDropItem[];
+}
+
+export interface EcoChainWorkbookCompletionSummary {
+  readonly cohortId: string;
+  readonly requiredModuleIds: readonly string[];
+  readonly totalParticipants: number;
+  readonly completedAllModulesCount: number;
+  readonly completionRatePercent: number;
+  readonly averageCompletedModulesPerParticipant: number;
+  readonly perParticipantModules: readonly {
+    readonly participantId: string;
+    readonly completedModuleIds: readonly string[];
+    readonly missingModuleIds: readonly string[];
+    readonly completedAllRequired: boolean;
+  }[];
+}
+
+export interface EcoChainCohortRollup {
+  readonly cohortId: string;
+  readonly participantCount: number;
+  readonly totalEvents: number;
+  readonly verified3dEvents: number;
+  readonly totalMaterialKg: number;
+  readonly totalEcoPoints: number;
+  readonly estimatedCo2eSavedKg: number;
+  readonly tierCounts: Readonly<
+    Record<EcoChainProgressionSummary['currentTier'], number>
+  >;
+  readonly participantSummaries: readonly EcoChainProgressionSummary[];
+  readonly workbookCompletion: EcoChainWorkbookCompletionSummary;
 }
 
 const ACTION_POINTS_PER_KG: Readonly<Record<EcoChainActionType, number>> = {
@@ -260,5 +292,136 @@ export function buildEcoChainWinterDropSummary(
     averageRecycledContentPercent,
     totalInventoryValueUsd: Number(totalInventoryValueUsd.toFixed(2)),
     items: sortedItems,
+  };
+}
+
+export function summarizeEcoChainWorkbookCompletion(
+  cohortId: string,
+  participantIds: readonly string[],
+  events: readonly EcoChainRecyclingEvent[],
+  requiredModuleIds: readonly string[],
+): EcoChainWorkbookCompletionSummary {
+  const uniqueRequiredModules = Array.from(
+    new Set(
+      requiredModuleIds
+        .map((id) => id.trim())
+        .filter((id) => id.length > 0),
+    ),
+  ).sort((a, b) => a.localeCompare(b));
+
+  const uniqueParticipants = Array.from(
+    new Set(
+      participantIds.map((id) => id.trim()).filter((id) => id.length > 0),
+    ),
+  ).sort((a, b) => a.localeCompare(b));
+
+  let completedAllModulesCount = 0;
+  let totalCompletedModuleCount = 0;
+
+  const perParticipantModules = uniqueParticipants.map((participantId) => {
+    const summary = summarizeEcoChainProgression(participantId, events);
+    const completedSet = new Set(summary.completedWorkbookModules);
+    const missingModuleIds = uniqueRequiredModules.filter(
+      (moduleId) => !completedSet.has(moduleId),
+    );
+    const completedAllRequired = missingModuleIds.length === 0;
+
+    if (completedAllRequired) {
+      completedAllModulesCount += 1;
+    }
+    totalCompletedModuleCount += summary.completedWorkbookModules.length;
+
+    return {
+      participantId,
+      completedModuleIds: summary.completedWorkbookModules,
+      missingModuleIds,
+      completedAllRequired,
+    };
+  });
+
+  const totalParticipants = uniqueParticipants.length;
+  const completionRatePercent =
+    totalParticipants > 0
+      ? Number(
+          ((completedAllModulesCount / totalParticipants) * 100).toFixed(2),
+        )
+      : 0;
+  const averageCompletedModulesPerParticipant =
+    totalParticipants > 0
+      ? Number((totalCompletedModuleCount / totalParticipants).toFixed(2))
+      : 0;
+
+  return {
+    cohortId,
+    requiredModuleIds: uniqueRequiredModules,
+    totalParticipants,
+    completedAllModulesCount,
+    completionRatePercent,
+    averageCompletedModulesPerParticipant,
+    perParticipantModules,
+  };
+}
+
+export function buildEcoChainCohortRollup(params: {
+  readonly cohortId: string;
+  readonly participantIds: readonly string[];
+  readonly events: readonly EcoChainRecyclingEvent[];
+  readonly requiredWorkbookModuleIds?: readonly string[];
+}): EcoChainCohortRollup {
+  const uniqueParticipants = Array.from(
+    new Set(
+      params.participantIds
+        .map((id) => id.trim())
+        .filter((id) => id.length > 0),
+    ),
+  ).sort((a, b) => a.localeCompare(b));
+
+  const tierCounts: Record<
+    EcoChainProgressionSummary['currentTier'],
+    number
+  > = {
+    SEEDLING: 0,
+    TRAILBLAZER: 0,
+    CHAIN_GUARDIAN: 0,
+  };
+
+  let totalEvents = 0;
+  let verified3dEvents = 0;
+  let totalMaterialKg = 0;
+  let totalEcoPoints = 0;
+  let estimatedCo2eSavedKg = 0;
+
+  const participantSummaries = uniqueParticipants.map((participantId) => {
+    const summary = summarizeEcoChainProgression(
+      participantId,
+      params.events,
+    );
+    totalEvents += summary.totalEvents;
+    verified3dEvents += summary.verified3dEvents;
+    totalMaterialKg += summary.totalMaterialKg;
+    totalEcoPoints += summary.totalEcoPoints;
+    estimatedCo2eSavedKg += summary.estimatedCo2eSavedKg;
+    tierCounts[summary.currentTier] += 1;
+    return summary;
+  });
+
+  const workbookCompletion = summarizeEcoChainWorkbookCompletion(
+    params.cohortId,
+    uniqueParticipants,
+    params.events,
+    params.requiredWorkbookModuleIds ?? [],
+  );
+
+  return {
+    cohortId: params.cohortId,
+    participantCount: uniqueParticipants.length,
+    totalEvents,
+    verified3dEvents,
+    totalMaterialKg: Number(totalMaterialKg.toFixed(2)),
+    totalEcoPoints,
+    estimatedCo2eSavedKg: Number(estimatedCo2eSavedKg.toFixed(2)),
+    tierCounts,
+    participantSummaries,
+    workbookCompletion,
   };
 }

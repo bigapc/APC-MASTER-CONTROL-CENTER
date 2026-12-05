@@ -3,29 +3,35 @@
 import Link from "next/link";
 
 const links = [
-  "/dashboard",
-  "/executive-command",
-  "/apc-ai",
-  "/academy",
-  "/work",
-  "/incidents",
-  "/gateway",
-  "/access-management",
-  "/access-audit",
-  "/governance",
-  "/organization",
-  "/personnel",
-  "/units",
-  "/integrations",
-  "/operations",
-  "/communications",
-  "/admin-roles",
-  "/apps",
-  "/dispatch",
-  "/analytics",
-  "/organizations",
-  "/audit-logs",
-  "/settings",
+  ["/dashboard", "Dashboard"],
+  ["/executive-command", "Executive Command"],
+  ["/units", "APC Unit Registry"],
+  ["/units/safeconnect-enterprise", "SafeConnect Enterprise"],
+  ["/units/apc-media-entertainment-creative", "APC Media & Creative"],
+  ["/units/apc-printing-apparel", "APC Printing & Apparel"],
+  ["/units/ecochain-gamify", "EcoChain Gamify"],
+  ["/units/apc-financial-payment-concepts", "APC Financial & Payments"],
+  ["/units/apc-intelligence-technology", "APC Intelligence & Technology"],
+  ["/apc-ai", "APC AI"],
+  ["/academy", "APC Academy"],
+  ["/work", "Work Management"],
+  ["/incidents", "Incident Command"],
+  ["/gateway", "Integration Gateway"],
+  ["/access-management", "Access Management"],
+  ["/access-audit", "Access Audit"],
+  ["/governance", "Governance"],
+  ["/organization", "Organization"],
+  ["/personnel", "Personnel"],
+  ["/integrations", "Integrations"],
+  ["/operations", "Operations"],
+  ["/communications", "Communications"],
+  ["/admin-roles", "Admin Roles"],
+  ["/apps", "Applications"],
+  ["/dispatch", "Dispatch"],
+  ["/analytics", "Analytics"],
+  ["/organizations", "Organizations"],
+  ["/audit-logs", "Audit Logs"],
+  ["/settings", "Settings"],
 ];
 
 export default function CommandSidebar() {
@@ -39,43 +45,13 @@ export default function CommandSidebar() {
       </div>
 
       <nav className="space-y-2 p-4">
-        {links.map((link) => (
+        {links.map(([link, label]) => (
           <Link
             key={link}
             href={link}
             className="block rounded-xl p-3 hover:bg-zinc-900"
           >
-            {link === "/executive-command"
-              ? "Executive Command"
-              : link === "/apc-ai"
-                ? "APC AI"
-                : link === "/academy"
-                  ? "APC Academy"
-                  : link === "/work"
-                    ? "Work Management"
-                    : link === "/incidents"
-                      ? "Incident Command"
-                      : link === "/gateway"
-                        ? "Integration Gateway"
-                        : link === "/access-management"
-                          ? "Access Management"
-                          : link === "/access-audit"
-                            ? "Access Audit"
-                            : link === "/governance"
-                              ? "Governance"
-                  : link === "/organization"
-                    ? "Organization"
-                    : link === "/personnel"
-                      ? "Personnel"
-                : link === "/units"
-                  ? "APC Units"
-                  : link === "/integrations"
-                    ? "Integrations"
-                    : link === "/operations"
-                      ? "Operations"
-                      : link === "/communications"
-                        ? "Communications"
-                        : link}
+            {label}
           </Link>
         ))}
       </nav>

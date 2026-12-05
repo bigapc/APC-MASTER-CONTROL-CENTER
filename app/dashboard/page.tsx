@@ -12,6 +12,7 @@ import ExecutiveLayout from "@/components/layouts/ExecutiveLayout";
 import CommandHeader from "@/components/CommandHeader";
 import MasterPlatformScope from "@/components/MasterPlatformScope";
 import APCUnitStatusBoard from "@/components/APCUnitStatusBoard";
+import OfficialRegistryDashboard from "@/components/OfficialRegistryDashboard";
 
 export default function DashboardPage() {
   return (
@@ -22,6 +23,8 @@ export default function DashboardPage() {
         <CommandCenterHero />
 
         <MasterPlatformScope />
+
+        <OfficialRegistryDashboard compact />
 
         <APCUnitStatusBoard compact />
 

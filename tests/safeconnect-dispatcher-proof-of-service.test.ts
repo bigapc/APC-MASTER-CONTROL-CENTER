@@ -8,8 +8,10 @@ import {
   canTransitionSafeConnectDispatchStatus,
   computeDispatchUrgencyScore,
   filterSafeConnectDispatchJobs,
+  type SafeConnectUnitId,
   transitionSafeConnectDispatchStatus,
   type SafeConnectDispatchJob,
+  type SafeConnectDispatchStatus,
   type SafeConnectProofEvidence,
 } from '../lib/safeconnect/dispatcher-proof-of-service.ts';
 
@@ -21,6 +23,7 @@ function makeJob(
     Pick<SafeConnectDispatchJob, 'jobId'> = { jobId: 'job-default' },
 ): SafeConnectDispatchJob {
   return {
+    unit: 'SAFECONNECT',
     caseOrDocketRef: `case-${overrides.jobId}`,
     agencyName: 'Example Court',
     agencyTier: 'COURT_COMPLIANCE',
@@ -52,6 +55,22 @@ function completeProof(
 }
 
 describe('SafeConnect dispatcher queue', () => {
+  it('returns zeroed per-unit counts for an empty queue', () => {
+    assert.deepEqual(buildSafeConnectDispatcherQueue([], FIXED_NOW_MS), {
+      totalJobs: 0,
+      activeDispatchCount: 0,
+      needsCorrectionCount: 0,
+      verifiedFiledCount: 0,
+      courtReadyCount: 0,
+      byUnit: {
+        SAFECONNECT: 0,
+        COMMUNITY_SAFE_CONNECT: 0,
+        CSC_2_0: 0,
+      },
+      items: [],
+    });
+  });
+
   it('audits all proof requirements and recommends correction for incomplete submitted proof', () => {
     const noMethod = makeJob({
       jobId: 'job-no-method',
@@ -74,6 +93,7 @@ describe('SafeConnect dispatcher queue', () => {
 
     assert.deepEqual(auditProofOfService(incomplete), {
       jobId: 'job-incomplete',
+      unit: 'SAFECONNECT',
       isCourtCompliantCandidate: false,
       missingRequirements: [
         'proof_timestamp',
@@ -93,6 +113,7 @@ describe('SafeConnect dispatcher queue', () => {
     });
     assert.deepEqual(auditProofOfService(completeJob), {
       jobId: 'job-complete',
+      unit: 'SAFECONNECT',
       isCourtCompliantCandidate: true,
       missingRequirements: [],
       recommendedStatus: 'VERIFIED_FILED',
@@ -122,6 +143,83 @@ describe('SafeConnect dispatcher queue', () => {
       auditProofOfService(missingPhoto).missingRequirements,
       ['photo_evidence_hash_for_posted_notice'],
     );
+  });
+
+  it('audits valid and incomplete proof independently for each unit', () => {
+    const validHandoff = makeJob({
+      jobId: 'sc-job-101',
+      unit: 'SAFECONNECT',
+      caseOrDocketRef: '62-CR-26-1001',
+      agencyName: 'Ramsey Probation & Compliance',
+      agencyTier: 'PROBATION_AGENCY',
+      priority: 'EXPEDITED',
+      status: 'PROOF_SUBMITTED',
+      dueAtIso: '2026-12-05T18:00:00.000Z',
+      proof: {
+        method: 'DIRECT_HANDOFF',
+        recipientName: 'Jordan Taylor',
+        timestampIso: '2026-12-05T11:15:00.000Z',
+        officerOrCourierId: 'courier-44',
+        gpsCoordinates: {
+          latitude: 44.9537,
+          longitude: -93.09,
+          accuracyMeters: 8,
+        },
+      },
+    });
+    const handoffAudit = auditProofOfService(validHandoff);
+    assert.equal(handoffAudit.unit, 'SAFECONNECT');
+    assert.equal(handoffAudit.isCourtCompliantCandidate, true);
+    assert.deepEqual(handoffAudit.missingRequirements, []);
+    assert.equal(handoffAudit.recommendedStatus, 'VERIFIED_FILED');
+
+    const invalidPostedNotice = makeJob({
+      jobId: 'sc-job-102',
+      unit: 'CSC_2_0',
+      caseOrDocketRef: '62-CV-26-2044',
+      agencyName: 'Metro District Court Compliance',
+      agencyTier: 'COURT_COMPLIANCE',
+      priority: 'COURT_DEADLINE',
+      status: 'PROOF_SUBMITTED',
+      dueAtIso: '2026-12-05T14:00:00.000Z',
+      proof: {
+        method: 'POSTED_NOTICE',
+        timestampIso: '   ',
+        officerOrCourierId: '',
+        gpsCoordinates: {
+          latitude: 44.96,
+          longitude: -93.08,
+          accuracyMeters: 0,
+        },
+      },
+    });
+    const noticeAudit = auditProofOfService(invalidPostedNotice);
+    assert.equal(noticeAudit.unit, 'CSC_2_0');
+    assert.equal(noticeAudit.isCourtCompliantCandidate, false);
+    assert.deepEqual(noticeAudit.missingRequirements, [
+      'proof_timestamp',
+      'courier_or_officer_id',
+      'valid_gps_coordinates',
+      'photo_evidence_hash_for_posted_notice',
+    ]);
+    assert.equal(noticeAudit.recommendedStatus, 'NEEDS_CORRECTION');
+
+    const missingMethodCommunityJob = makeJob({
+      jobId: 'sc-job-103',
+      unit: 'COMMUNITY_SAFE_CONNECT',
+      caseOrDocketRef: '62-JV-26-3099',
+      agencyName: 'Community Coordination Desk',
+      agencyTier: 'MUNICIPAL_OPERATIONS',
+      priority: 'ROUTINE',
+      status: 'EN_ROUTE',
+      dueAtIso: '2026-12-06T12:00:00.000Z',
+      proof: { method: 'NONE' },
+    });
+    const communityAudit = auditProofOfService(missingMethodCommunityJob);
+    assert.equal(communityAudit.unit, 'COMMUNITY_SAFE_CONNECT');
+    assert.equal(communityAudit.isCourtCompliantCandidate, false);
+    assert.ok(communityAudit.missingRequirements.includes('verification_method'));
+    assert.equal(communityAudit.recommendedStatus, 'EN_ROUTE');
   });
 
   it('rejects invalid GPS coordinate ranges and non-finite accuracy values', () => {
@@ -206,6 +304,11 @@ describe('SafeConnect dispatcher queue', () => {
     assert.equal(summary.needsCorrectionCount, 1);
     assert.equal(summary.verifiedFiledCount, 1);
     assert.equal(summary.courtReadyCount, 3);
+    assert.deepEqual(summary.byUnit, {
+      SAFECONNECT: 4,
+      COMMUNITY_SAFE_CONNECT: 0,
+      CSC_2_0: 0,
+    });
     assert.deepEqual(
       summary.items.map((item) => ({
         jobId: item.job.jobId,
@@ -225,6 +328,81 @@ describe('SafeConnect dispatcher queue', () => {
         FIXED_NOW_MS,
       ),
       470,
+    );
+  });
+
+  it('ranks a mixed-unit queue without collapsing unit identities', () => {
+    const overdueCourtDeadline = makeJob({
+      jobId: 'sc-job-mixed-202',
+      unit: 'SAFECONNECT',
+      agencyTier: 'COURT_COMPLIANCE',
+      priority: 'COURT_DEADLINE',
+      status: 'NEEDS_CORRECTION',
+      dueAtIso: '2026-12-05T10:00:00.000Z',
+      proof: { method: 'NONE' },
+    });
+    const withinSixHours = makeJob({
+      jobId: 'sc-job-mixed-201',
+      unit: 'COMMUNITY_SAFE_CONNECT',
+      agencyTier: 'PROBATION_AGENCY',
+      priority: 'EXPEDITED',
+      status: 'EN_ROUTE',
+      dueAtIso: '2026-12-05T16:00:00.000Z',
+      proof: completeProof({ method: 'ELECTRONIC_RECEIPT' }),
+    });
+    const withinTwentyFourHours = makeJob({
+      jobId: 'sc-job-mixed-203',
+      unit: 'CSC_2_0',
+      agencyTier: 'MUNICIPAL_OPERATIONS',
+      priority: 'ROUTINE',
+      status: 'QUEUED',
+      dueAtIso: '2026-12-06T06:00:00.000Z',
+      proof: completeProof(),
+    });
+    const verifiedFiled = makeJob({
+      jobId: 'sc-job-mixed-204',
+      unit: 'SAFECONNECT',
+      agencyTier: 'COURT_COMPLIANCE',
+      priority: 'COURT_DEADLINE',
+      status: 'VERIFIED_FILED',
+      dueAtIso: '2026-12-05T13:00:00.000Z',
+      proof: completeProof(),
+    });
+
+    const summary = buildSafeConnectDispatcherQueue(
+      [
+        verifiedFiled,
+        withinTwentyFourHours,
+        overdueCourtDeadline,
+        withinSixHours,
+      ],
+      FIXED_NOW_MS,
+    );
+
+    assert.deepEqual(summary.byUnit, {
+      SAFECONNECT: 2,
+      COMMUNITY_SAFE_CONNECT: 1,
+      CSC_2_0: 1,
+    });
+    assert.deepEqual(
+      summary.items.map((item) => ({
+        jobId: item.job.jobId,
+        unit: item.unit,
+        urgencyScore: item.urgencyScore,
+      })),
+      [
+        { jobId: 'sc-job-mixed-202', unit: 'SAFECONNECT', urgencyScore: 815 },
+        {
+          jobId: 'sc-job-mixed-201',
+          unit: 'COMMUNITY_SAFE_CONNECT',
+          urgencyScore: 470,
+        },
+        { jobId: 'sc-job-mixed-204', unit: 'SAFECONNECT', urgencyScore: 295 },
+        { jobId: 'sc-job-mixed-203', unit: 'CSC_2_0', urgencyScore: 185 },
+      ],
+    );
+    assert.ok(
+      summary.items.every((item) => item.unit === item.job.unit),
     );
   });
 
@@ -287,6 +465,9 @@ describe('SafeConnect dispatcher queue', () => {
         'job-tie-a',
         'job-tie-z',
       ],
+    );
+    assert.ok(
+      summary.items.every((item) => item.unit === item.job.unit),
     );
     assert.deepEqual(
       jobs.map((job) => job.jobId),
@@ -388,6 +569,7 @@ describe('SafeConnect dispatcher queue', () => {
     assert.equal(summary.totalJobs, 4);
     assert.deepEqual(summary.rows, [
       {
+        unit: 'SAFECONNECT',
         agencyName: 'Alpha Court',
         agencyTier: 'MUNICIPAL_OPERATIONS',
         assignedOfficerOrDispatcher: 'dispatcher-1',
@@ -399,6 +581,7 @@ describe('SafeConnect dispatcher queue', () => {
         courtDeadlineCount: 0,
       },
       {
+        unit: 'SAFECONNECT',
         agencyName: 'Ramsey Probation',
         agencyTier: 'PROBATION_AGENCY',
         assignedOfficerOrDispatcher: 'disp-mn-01',
@@ -420,11 +603,248 @@ describe('SafeConnect dispatcher queue', () => {
     });
   });
 
+  it('filters, tallies, and groups jobs by SafeConnect unit', () => {
+    const jobs: readonly SafeConnectDispatchJob[] = [
+      makeJob({
+        jobId: 'job-unit-sc-1',
+        unit: 'SAFECONNECT',
+        agencyName: 'Shared Agency',
+        assignedOfficerOrDispatcher: 'dispatcher-shared',
+        proof: completeProof(),
+      }),
+      makeJob({
+        jobId: 'job-unit-sc-2',
+        unit: 'SAFECONNECT',
+        agencyName: 'Shared Agency',
+        assignedOfficerOrDispatcher: 'dispatcher-shared',
+        status: 'NEEDS_CORRECTION',
+        proof: { method: 'NONE' },
+      }),
+      makeJob({
+        jobId: 'job-unit-community',
+        unit: 'COMMUNITY_SAFE_CONNECT',
+        agencyName: 'Shared Agency',
+        assignedOfficerOrDispatcher: 'dispatcher-shared',
+        status: 'VERIFIED_FILED',
+        proof: completeProof(),
+      }),
+      makeJob({
+        jobId: 'job-unit-csc-1',
+        unit: 'CSC_2_0',
+        agencyName: 'Shared Agency',
+        assignedOfficerOrDispatcher: 'dispatcher-shared',
+        status: 'EN_ROUTE',
+        proof: completeProof(),
+      }),
+      makeJob({
+        jobId: 'job-unit-csc-2',
+        unit: 'CSC_2_0',
+        agencyName: 'Shared Agency',
+        assignedOfficerOrDispatcher: 'dispatcher-shared',
+        status: 'PROOF_SUBMITTED',
+        proof: completeProof(),
+      }),
+    ];
+    const summary = buildSafeConnectDispatcherQueue(jobs, FIXED_NOW_MS);
+
+    assert.equal(summary.totalJobs, 5);
+    assert.deepEqual(summary.byUnit, {
+      SAFECONNECT: 2,
+      COMMUNITY_SAFE_CONNECT: 1,
+      CSC_2_0: 2,
+    });
+    assert.ok(
+      summary.items.every(
+        (item) =>
+          item.unit === item.job.unit && item.unit === item.proofAudit.unit,
+      ),
+    );
+    assert.equal(
+      auditProofOfService(jobs[2]!).unit,
+      'COMMUNITY_SAFE_CONNECT',
+    );
+
+    const expectedJobIdsByUnit: Readonly<Record<SafeConnectUnitId, readonly string[]>> = {
+      SAFECONNECT: ['job-unit-sc-1', 'job-unit-sc-2'],
+      COMMUNITY_SAFE_CONNECT: ['job-unit-community'],
+      CSC_2_0: ['job-unit-csc-1', 'job-unit-csc-2'],
+    };
+    for (const unit of [
+      'SAFECONNECT',
+      'COMMUNITY_SAFE_CONNECT',
+      'CSC_2_0',
+    ] as const) {
+      const filtered = filterSafeConnectDispatchJobs(jobs, { unit });
+      assert.deepEqual(
+        filtered.map((job) => job.jobId),
+        expectedJobIdsByUnit[unit],
+      );
+      assert.ok(filtered.every((job) => job.unit === unit));
+    }
+
+    assert.deepEqual(
+      summary.items.map((item) => item.job.jobId).sort(),
+      jobs.map((job) => job.jobId).sort(),
+    );
+
+    const workload = buildSafeConnectAgencyOfficerWorkloadSummary(jobs);
+    assert.equal(workload.totalPairs, 3);
+    assert.equal(workload.totalJobs, 5);
+    assert.deepEqual(
+      workload.rows.map((row) => [row.unit, row.totalJobs]),
+      [
+        ['COMMUNITY_SAFE_CONNECT', 1],
+        ['CSC_2_0', 2],
+        ['SAFECONNECT', 2],
+      ],
+    );
+    assert.ok(
+      workload.rows.every((row) => row.agencyName === 'Shared Agency'),
+    );
+  });
+
+  it('enforces SafeConnect unit identifiers at the compile-time domain boundary', () => {
+    const validJob = makeJob({ jobId: 'job-unit-contract' });
+    const { unit: extractedUnit, ...jobWithoutUnit } = validJob;
+    assert.equal(extractedUnit, 'SAFECONNECT');
+
+    // @ts-expect-error The unit is required by SafeConnectDispatchJob.
+    const missingUnitJob: SafeConnectDispatchJob = jobWithoutUnit;
+    const invalidUnit = {
+      ...validJob,
+      unit: 'SAFE_CONNECT' as const,
+    };
+    // @ts-expect-error Unit values must be one of the three declared identifiers.
+    const invalidUnitJob: SafeConnectDispatchJob = invalidUnit;
+
+    assert.equal(missingUnitJob.jobId, validJob.jobId);
+    assert.equal(invalidUnitJob.unit, 'SAFE_CONNECT');
+  });
+
   it('validates dispatch transitions and requires complete proof before filing', () => {
     const queuedIncomplete = makeJob({
       jobId: 'job-transition-incomplete',
       status: 'QUEUED',
       proof: { method: 'NONE' },
+    });
+
+    it('checks every declared status transition against the existing transition contract', () => {
+      const allowedTransitions: Readonly<
+        Record<SafeConnectDispatchStatus, readonly SafeConnectDispatchStatus[]>
+      > = {
+        QUEUED: ['EN_ROUTE', 'PROOF_SUBMITTED', 'NEEDS_CORRECTION'],
+        EN_ROUTE: ['PROOF_SUBMITTED', 'NEEDS_CORRECTION', 'QUEUED'],
+        PROOF_SUBMITTED: ['VERIFIED_FILED', 'NEEDS_CORRECTION', 'EN_ROUTE'],
+        NEEDS_CORRECTION: ['PROOF_SUBMITTED', 'EN_ROUTE', 'VERIFIED_FILED'],
+        VERIFIED_FILED: ['NEEDS_CORRECTION'],
+      };
+      const statuses: readonly SafeConnectDispatchStatus[] = [
+        'QUEUED',
+        'EN_ROUTE',
+        'PROOF_SUBMITTED',
+        'NEEDS_CORRECTION',
+        'VERIFIED_FILED',
+      ];
+      const units: readonly SafeConnectUnitId[] = [
+        'SAFECONNECT',
+        'COMMUNITY_SAFE_CONNECT',
+        'CSC_2_0',
+      ];
+
+      for (const [statusIndex, fromStatus] of statuses.entries()) {
+        for (const [targetIndex, toStatus] of statuses.entries()) {
+          const unit = units[(statusIndex + targetIndex) % units.length]!;
+          const job = makeJob({
+            jobId: `job-transition-${fromStatus}-${toStatus}`,
+            unit,
+            status: fromStatus,
+            proof: completeProof(),
+          });
+          const expectedAllowed =
+            allowedTransitions[fromStatus].includes(toStatus);
+          const validation = canTransitionSafeConnectDispatchStatus(
+            job,
+            toStatus,
+          );
+
+          assert.equal(
+            validation.allowed,
+            expectedAllowed,
+            `${fromStatus} -> ${toStatus}`,
+          );
+          assert.equal(validation.unit, unit);
+          assert.equal(validation.fromStatus, fromStatus);
+          assert.equal(validation.toStatus, toStatus);
+
+          const originalJob = structuredClone(job);
+          const transition = transitionSafeConnectDispatchStatus(job, toStatus, {
+            recordId: `audit-${fromStatus}-${toStatus}`,
+            actorRole: 'DISPATCHER',
+            actorId: 'dispatcher-matrix',
+            recordedAtIso: '2026-12-05T13:00:00.000Z',
+            notes: 'Deterministic transition matrix.',
+          });
+
+          assert.equal(
+            transition.ok,
+            expectedAllowed,
+            `transition ${fromStatus} -> ${toStatus}`,
+          );
+          assert.deepEqual(job, originalJob);
+
+          if (transition.ok) {
+            assert.equal(transition.job.status, toStatus);
+            assert.equal(transition.job.unit, unit);
+            assert.equal(transition.auditRecord.unit, unit);
+            assert.equal(transition.auditRecord.fromStatus, fromStatus);
+            assert.equal(transition.auditRecord.toStatus, toStatus);
+            assert.equal(
+              'autoDispatchAllowed' in transition.auditRecord,
+              false,
+            );
+            assert.equal('autoExecuted' in transition, false);
+          } else {
+            assert.equal(transition.validation.unit, unit);
+            assert.equal('auditRecord' in transition, false);
+          }
+        }
+      }
+    });
+
+    it('rejects invalid runtime transition values and preserves unit without dispatch side effects', () => {
+      const sourceJob = makeJob({
+        jobId: 'job-invalid-transition',
+        unit: 'CSC_2_0',
+        status: 'EN_ROUTE',
+        proof: completeProof(),
+      });
+      const originalJob = structuredClone(sourceJob);
+      const invalidTarget = 'NOT_A_STATUS' as SafeConnectDispatchStatus;
+
+      const validation = canTransitionSafeConnectDispatchStatus(
+        sourceJob,
+        invalidTarget,
+      );
+      assert.equal(validation.allowed, false);
+      assert.equal(validation.unit, 'CSC_2_0');
+
+      const result = transitionSafeConnectDispatchStatus(
+        sourceJob,
+        invalidTarget,
+        {
+          recordId: 'audit-invalid-transition',
+          actorRole: 'DISPATCHER',
+          actorId: 'guard-test',
+          recordedAtIso: '2026-12-05T13:10:00.000Z',
+          notes: 'Invalid target rejected.',
+        },
+      );
+      assert.equal(result.ok, false);
+      if (!result.ok) {
+        assert.equal(result.validation.unit, 'CSC_2_0');
+        assert.equal('auditRecord' in result, false);
+      }
+      assert.deepEqual(sourceJob, originalJob);
     });
     const incompleteFiling = canTransitionSafeConnectDispatchStatus(
       queuedIncomplete,
@@ -468,6 +888,7 @@ describe('SafeConnect dispatcher queue', () => {
       makeJob({
         jobId: 'job-transition-audit',
         caseOrDocketRef: '62-CR-26-7001',
+        unit: 'SAFECONNECT',
         agencyName: 'Court Compliance Unit',
         agencyTier: 'COURT_COMPLIANCE',
         targetJurisdiction: 'Ramsey County, MN',
@@ -502,6 +923,7 @@ describe('SafeConnect dispatcher queue', () => {
     assert.deepEqual(result.auditRecord, {
       recordId: 'audit-job-1',
       jobId: 'job-transition-audit',
+      unit: 'SAFECONNECT',
       caseOrDocketRef: '62-CR-26-7001',
       agencyName: 'Court Compliance Unit',
       agencyTier: 'COURT_COMPLIANCE',
@@ -515,6 +937,10 @@ describe('SafeConnect dispatcher queue', () => {
       missingRequirements: [],
       recordedAtIso: '2026-12-05T12:15:00.000Z',
       notes: 'Proof reviewed and accepted.',
+    });
+    assert.deepEqual(sourceJob, {
+      ...sourceJob,
+      status: 'PROOF_SUBMITTED',
     });
 
     const denied = transitionSafeConnectDispatchStatus(
@@ -556,6 +982,7 @@ describe('SafeConnect dispatcher queue', () => {
     });
 
     assert.equal(record.jobId, job.jobId);
+    assert.equal(record.unit, 'SAFECONNECT');
     assert.equal(record.fromStatus, 'EN_ROUTE');
     assert.equal(record.toStatus, 'PROOF_SUBMITTED');
     assert.equal(record.verificationMethod, 'NONE');
@@ -565,6 +992,116 @@ describe('SafeConnect dispatcher queue', () => {
       'proof_timestamp',
       'courier_or_officer_id',
       'valid_gps_coordinates',
+    ]);
+  });
+
+  it('builds unit-specific audit records without mutating or copying unrelated job data', () => {
+    const units: readonly SafeConnectUnitId[] = [
+      'SAFECONNECT',
+      'COMMUNITY_SAFE_CONNECT',
+      'CSC_2_0',
+    ];
+    for (const [index, unit] of units.entries()) {
+      const job = makeJob({
+        jobId: `job-audit-unit-${index}`,
+        unit,
+        caseOrDocketRef: `case-${index}`,
+        agencyName: `Agency ${index}`,
+        assignedOfficerOrDispatcher: `private-dispatcher-${index}`,
+        targetJurisdiction: `Jurisdiction ${index}`,
+        dueAtIso: `2026-12-0${index + 1}T12:00:00.000Z`,
+        status: 'PROOF_SUBMITTED',
+        proof:
+          index === 1
+            ? { method: 'POSTED_NOTICE', timestampIso: ' ' }
+            : completeProof(),
+      });
+      const frozenJob: SafeConnectDispatchJob = Object.freeze({
+        ...job,
+        proof: Object.freeze({ ...job.proof }),
+      });
+      const snapshot = structuredClone(frozenJob);
+      const proofAudit = auditProofOfService(frozenJob);
+      const record = buildSafeConnectProofAuditRecord({
+        recordId: `audit-unit-${index}`,
+        job: frozenJob,
+        fromStatus: 'EN_ROUTE',
+        toStatus: 'PROOF_SUBMITTED',
+        actorRole: 'COMPLIANCE_AUDITOR',
+        actorId: `auditor-${index}`,
+        recordedAtIso: `2026-12-05T14:0${index}:00.000Z`,
+        notes: `Proof audit for ${unit}.`,
+      });
+
+      assert.equal(record.unit, unit);
+      assert.equal(record.jobId, frozenJob.jobId);
+      assert.equal(record.caseOrDocketRef, frozenJob.caseOrDocketRef);
+      assert.equal(record.agencyName, frozenJob.agencyName);
+      assert.equal(record.agencyTier, frozenJob.agencyTier);
+      assert.equal(record.targetJurisdiction, frozenJob.targetJurisdiction);
+      assert.equal(record.fromStatus, 'EN_ROUTE');
+      assert.equal(record.toStatus, 'PROOF_SUBMITTED');
+      assert.equal(record.recordedAtIso, `2026-12-05T14:0${index}:00.000Z`);
+      assert.equal(
+        record.isCourtCompliantCandidate,
+        proofAudit.isCourtCompliantCandidate,
+      );
+      assert.deepEqual(record.missingRequirements, proofAudit.missingRequirements);
+      assert.notStrictEqual(
+        record.missingRequirements,
+        proofAudit.missingRequirements,
+      );
+      assert.deepEqual(frozenJob, snapshot);
+
+      assert.deepEqual(Object.keys(record).sort(), [
+        'actorId',
+        'actorRole',
+        'agencyName',
+        'agencyTier',
+        'caseOrDocketRef',
+        'fromStatus',
+        'isCourtCompliantCandidate',
+        'jobId',
+        'missingRequirements',
+        'notes',
+        'recordId',
+        'recordedAtIso',
+        'targetJurisdiction',
+        'toStatus',
+        'unit',
+        'verificationMethod',
+      ]);
+      assert.equal('assignedOfficerOrDispatcher' in record, false);
+      assert.equal('dueAtIso' in record, false);
+      assert.equal('recipientName' in record, false);
+      assert.equal('autoDispatchAllowed' in record, false);
+    }
+
+    const methodSpecificPostedNotice = makeJob({
+      jobId: 'job-audit-posted-missing-photo',
+      unit: 'COMMUNITY_SAFE_CONNECT',
+      status: 'PROOF_SUBMITTED',
+      proof: {
+        ...completeProof({
+          method: 'POSTED_NOTICE',
+          recipientName: undefined,
+          photoHash: undefined,
+        }),
+      },
+    });
+    const postedRecord = buildSafeConnectProofAuditRecord({
+      recordId: 'audit-posted-missing-photo',
+      job: methodSpecificPostedNotice,
+      fromStatus: 'EN_ROUTE',
+      toStatus: 'PROOF_SUBMITTED',
+      actorRole: 'COURIER',
+      actorId: 'courier-posted',
+      recordedAtIso: '2026-12-05T14:30:00.000Z',
+      notes: 'Posted notice needs a photo evidence hash.',
+    });
+    assert.equal(postedRecord.unit, 'COMMUNITY_SAFE_CONNECT');
+    assert.deepEqual(postedRecord.missingRequirements, [
+      'photo_evidence_hash_for_posted_notice',
     ]);
   });
 });

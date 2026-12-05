@@ -8,6 +8,34 @@ export const SIDEBAR_LINKS = [
     href: "/executive-command",
   },
   {
+    label: "APC Unit Registry",
+    href: "/units",
+  },
+  {
+    label: "SafeConnect Enterprise",
+    href: "/units/safeconnect-enterprise",
+  },
+  {
+    label: "APC Media & Creative",
+    href: "/units/apc-media-entertainment-creative",
+  },
+  {
+    label: "APC Printing & Apparel",
+    href: "/units/apc-printing-apparel",
+  },
+  {
+    label: "EcoChain Gamify",
+    href: "/units/ecochain-gamify",
+  },
+  {
+    label: "APC Financial & Payments",
+    href: "/units/apc-financial-payment-concepts",
+  },
+  {
+    label: "APC Intelligence & Technology",
+    href: "/units/apc-intelligence-technology",
+  },
+  {
     label: "APC AI",
     href: "/apc-ai",
   },

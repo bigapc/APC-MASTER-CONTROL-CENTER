@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  buildEcoChainCohortRollup,
   buildEcoChainWinterDropSummary,
   evaluateEcoChainSponsorOnboarding,
+  summarizeEcoChainWorkbookCompletion,
   summarizeEcoChainProgression,
   type EcoChainRecyclingEvent,
   type EcoChainSponsorOnboardingInput,
@@ -102,6 +104,179 @@ describe('lib/ecochain/sustainability-drop-engine progression, onboarding, and w
     assert.equal(emptySummary.totalEcoPoints, 0);
     assert.equal(emptySummary.currentTier, 'SEEDLING');
     assert.deepEqual(emptySummary.completedWorkbookModules, []);
+  });
+
+  it('summarizes deduplicated workbook completion for a cohort', () => {
+    const events: readonly EcoChainRecyclingEvent[] = [
+      {
+        eventId: 'eco-cohort-a-1',
+        participantId: 'participant-a',
+        actionType: 'ALUMINUM_RECYCLE',
+        materialWeightKg: 10,
+        workbookModuleId: ' module-1 ',
+        recordedAtIso: '2026-12-01T10:00:00.000Z',
+        verifiedIn3dSim: true,
+      },
+      {
+        eventId: 'eco-cohort-a-2',
+        participantId: 'participant-a',
+        actionType: 'WORKBOOK_CHAPTER_COMPLETED',
+        materialWeightKg: 1,
+        workbookModuleId: 'module-2',
+        recordedAtIso: '2026-12-02T10:00:00.000Z',
+        verifiedIn3dSim: false,
+      },
+      {
+        eventId: 'eco-cohort-b-1',
+        participantId: 'participant-b',
+        actionType: 'ALUMINUM_RECYCLE',
+        materialWeightKg: 30,
+        workbookModuleId: 'module-1',
+        recordedAtIso: '2026-12-03T10:00:00.000Z',
+        verifiedIn3dSim: false,
+      },
+      {
+        eventId: 'eco-outside-cohort',
+        participantId: 'outside-cohort',
+        actionType: 'PET_PLASTIC_RECYCLE',
+        materialWeightKg: 100,
+        workbookModuleId: 'module-1',
+        recordedAtIso: '2026-12-04T10:00:00.000Z',
+        verifiedIn3dSim: true,
+      },
+    ];
+
+    const completion = summarizeEcoChainWorkbookCompletion(
+      'cohort-2026',
+      ['participant-b', ' participant-a ', 'participant-a', ' '],
+      events,
+      [' module-2 ', 'module-1', 'module-1', ''],
+    );
+
+    assert.deepEqual(completion, {
+      cohortId: 'cohort-2026',
+      requiredModuleIds: ['module-1', 'module-2'],
+      totalParticipants: 2,
+      completedAllModulesCount: 1,
+      completionRatePercent: 50,
+      averageCompletedModulesPerParticipant: 1.5,
+      perParticipantModules: [
+        {
+          participantId: 'participant-a',
+          completedModuleIds: ['module-1', 'module-2'],
+          missingModuleIds: [],
+          completedAllRequired: true,
+        },
+        {
+          participantId: 'participant-b',
+          completedModuleIds: ['module-1'],
+          missingModuleIds: ['module-2'],
+          completedAllRequired: false,
+        },
+      ],
+    });
+  });
+
+  it('rolls up only unique cohort participants and their independent tier totals', () => {
+    const events: readonly EcoChainRecyclingEvent[] = [
+      {
+        eventId: 'eco-rollup-a',
+        participantId: 'participant-a',
+        actionType: 'ALUMINUM_RECYCLE',
+        materialWeightKg: 10,
+        workbookModuleId: 'module-1',
+        recordedAtIso: '2026-12-01T10:00:00.000Z',
+        verifiedIn3dSim: true,
+      },
+      {
+        eventId: 'eco-rollup-b',
+        participantId: 'participant-b',
+        actionType: 'ALUMINUM_RECYCLE',
+        materialWeightKg: 30,
+        workbookModuleId: 'module-1',
+        recordedAtIso: '2026-12-02T10:00:00.000Z',
+        verifiedIn3dSim: false,
+      },
+      {
+        eventId: 'eco-rollup-outside',
+        participantId: 'not-in-cohort',
+        actionType: 'ALUMINUM_RECYCLE',
+        materialWeightKg: 100,
+        recordedAtIso: '2026-12-03T10:00:00.000Z',
+        verifiedIn3dSim: true,
+      },
+    ];
+
+    const rollup = buildEcoChainCohortRollup({
+      cohortId: 'cohort-rollup',
+      participantIds: ['participant-b', 'participant-a', 'participant-a'],
+      events,
+      requiredWorkbookModuleIds: ['module-1'],
+    });
+
+    assert.equal(rollup.participantCount, 2);
+    assert.equal(rollup.totalEvents, 2);
+    assert.equal(rollup.verified3dEvents, 1);
+    assert.equal(rollup.totalMaterialKg, 40);
+    assert.equal(rollup.totalEcoPoints, 1063);
+    assert.equal(rollup.estimatedCo2eSavedKg, 324);
+    assert.deepEqual(rollup.tierCounts, {
+      SEEDLING: 1,
+      TRAILBLAZER: 1,
+      CHAIN_GUARDIAN: 0,
+    });
+    assert.deepEqual(
+      rollup.participantSummaries.map((summary) => summary.participantId),
+      ['participant-a', 'participant-b'],
+    );
+    assert.equal(rollup.workbookCompletion.completionRatePercent, 100);
+  });
+
+  it('returns zeroed cohort and workbook summaries for empty participants', () => {
+    assert.deepEqual(
+      summarizeEcoChainWorkbookCompletion('empty-cohort', [], [], ['module-1']),
+      {
+        cohortId: 'empty-cohort',
+        requiredModuleIds: ['module-1'],
+        totalParticipants: 0,
+        completedAllModulesCount: 0,
+        completionRatePercent: 0,
+        averageCompletedModulesPerParticipant: 0,
+        perParticipantModules: [],
+      },
+    );
+
+    assert.deepEqual(
+      buildEcoChainCohortRollup({
+        cohortId: 'empty-cohort',
+        participantIds: [],
+        events: [],
+      }),
+      {
+        cohortId: 'empty-cohort',
+        participantCount: 0,
+        totalEvents: 0,
+        verified3dEvents: 0,
+        totalMaterialKg: 0,
+        totalEcoPoints: 0,
+        estimatedCo2eSavedKg: 0,
+        tierCounts: {
+          SEEDLING: 0,
+          TRAILBLAZER: 0,
+          CHAIN_GUARDIAN: 0,
+        },
+        participantSummaries: [],
+        workbookCompletion: {
+          cohortId: 'empty-cohort',
+          requiredModuleIds: [],
+          totalParticipants: 0,
+          completedAllModulesCount: 0,
+          completionRatePercent: 0,
+          averageCompletedModulesPerParticipant: 0,
+          perParticipantModules: [],
+        },
+      },
+    );
   });
 
   it('evaluates sponsor onboarding completeness, minimum pledges, and merch pack allocations', () => {

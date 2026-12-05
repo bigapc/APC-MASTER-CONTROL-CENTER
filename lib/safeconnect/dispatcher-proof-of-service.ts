@@ -1,3 +1,8 @@
+export type SafeConnectUnitId =
+  | 'SAFECONNECT'
+  | 'COMMUNITY_SAFE_CONNECT'
+  | 'CSC_2_0';
+
 export type SafeConnectAgencyTier =
   | 'PROBATION_AGENCY'
   | 'COURT_COMPLIANCE'
@@ -36,6 +41,7 @@ export interface SafeConnectProofEvidence {
 
 export interface SafeConnectDispatchJob {
   readonly jobId: string;
+  readonly unit: SafeConnectUnitId;
   readonly caseOrDocketRef: string;
   readonly agencyName: string;
   readonly agencyTier: SafeConnectAgencyTier;
@@ -49,6 +55,7 @@ export interface SafeConnectDispatchJob {
 
 export interface SafeConnectProofAuditResult {
   readonly jobId: string;
+  readonly unit: SafeConnectUnitId;
   readonly isCourtCompliantCandidate: boolean;
   readonly missingRequirements: readonly string[];
   readonly recommendedStatus: SafeConnectDispatchStatus;
@@ -56,6 +63,7 @@ export interface SafeConnectProofAuditResult {
 
 export interface SafeConnectRankedDispatchItem {
   readonly job: SafeConnectDispatchJob;
+  readonly unit: SafeConnectUnitId;
   readonly urgencyScore: number;
   readonly proofAudit: SafeConnectProofAuditResult;
 }
@@ -66,10 +74,12 @@ export interface SafeConnectDispatcherQueueSummary {
   readonly needsCorrectionCount: number;
   readonly verifiedFiledCount: number;
   readonly courtReadyCount: number;
+  readonly byUnit: Readonly<Record<SafeConnectUnitId, number>>;
   readonly items: readonly SafeConnectRankedDispatchItem[];
 }
 
 export interface SafeConnectDispatchFilterCriteria {
+  readonly unit?: SafeConnectUnitId;
   readonly agencyName?: string;
   readonly agencyTier?: SafeConnectAgencyTier;
   readonly assignedOfficerOrDispatcher?: string;
@@ -81,6 +91,7 @@ export interface SafeConnectDispatchFilterCriteria {
 }
 
 export interface SafeConnectAgencyOfficerWorkloadRow {
+  readonly unit: SafeConnectUnitId;
   readonly agencyName: string;
   readonly agencyTier: SafeConnectAgencyTier;
   readonly assignedOfficerOrDispatcher: string;
@@ -107,6 +118,7 @@ export type SafeConnectAuditActorRole =
 export interface SafeConnectStatusTransitionValidation {
   readonly allowed: boolean;
   readonly jobId: string;
+  readonly unit: SafeConnectUnitId;
   readonly fromStatus: SafeConnectDispatchStatus;
   readonly toStatus: SafeConnectDispatchStatus;
   readonly missingRequirements: readonly string[];
@@ -116,6 +128,7 @@ export interface SafeConnectStatusTransitionValidation {
 export interface SafeConnectProofAuditRecord {
   readonly recordId: string;
   readonly jobId: string;
+  readonly unit: SafeConnectUnitId;
   readonly caseOrDocketRef: string;
   readonly agencyName: string;
   readonly agencyTier: SafeConnectAgencyTier;
@@ -223,6 +236,7 @@ export function auditProofOfService(
 
   return {
     jobId: job.jobId,
+    unit: job.unit,
     isCourtCompliantCandidate,
     missingRequirements: missing,
     recommendedStatus,
@@ -268,9 +282,16 @@ export function buildSafeConnectDispatcherQueue(
   let needsCorrectionCount = 0;
   let verifiedFiledCount = 0;
   let courtReadyCount = 0;
+  const byUnit: Record<SafeConnectUnitId, number> = {
+    SAFECONNECT: 0,
+    COMMUNITY_SAFE_CONNECT: 0,
+    CSC_2_0: 0,
+  };
 
   const items: SafeConnectRankedDispatchItem[] = jobs
     .map((job) => {
+      byUnit[job.unit] += 1;
+
       if (isActiveDispatchStatus(job.status)) {
         activeDispatchCount += 1;
       } else if (job.status === 'NEEDS_CORRECTION') {
@@ -288,6 +309,7 @@ export function buildSafeConnectDispatcherQueue(
 
       return {
         job,
+        unit: job.unit,
         urgencyScore,
         proofAudit,
       };
@@ -310,6 +332,7 @@ export function buildSafeConnectDispatcherQueue(
     needsCorrectionCount,
     verifiedFiledCount,
     courtReadyCount,
+    byUnit,
     items,
   };
 }
@@ -325,6 +348,9 @@ export function filterSafeConnectDispatchJobs(
     criteria.targetJurisdiction?.trim().toLowerCase();
 
   return jobs.filter((job) => {
+    if (criteria.unit && job.unit !== criteria.unit) {
+      return false;
+    }
     if (
       normalizedAgency &&
       job.agencyName.trim().toLowerCase() !== normalizedAgency
@@ -379,6 +405,7 @@ export function buildSafeConnectAgencyOfficerWorkloadSummary(
   const tally = new Map<
     string,
     {
+      unit: SafeConnectUnitId;
       agencyName: string;
       agencyTier: SafeConnectAgencyTier;
       assignedOfficerOrDispatcher: string;
@@ -393,6 +420,7 @@ export function buildSafeConnectAgencyOfficerWorkloadSummary(
 
   for (const job of jobs) {
     const key = JSON.stringify([
+      job.unit,
       job.agencyName,
       job.agencyTier,
       job.assignedOfficerOrDispatcher,
@@ -401,6 +429,7 @@ export function buildSafeConnectAgencyOfficerWorkloadSummary(
 
     if (!bucket) {
       bucket = {
+        unit: job.unit,
         agencyName: job.agencyName,
         agencyTier: job.agencyTier,
         assignedOfficerOrDispatcher: job.assignedOfficerOrDispatcher,
@@ -437,6 +466,10 @@ export function buildSafeConnectAgencyOfficerWorkloadSummary(
     tally.values(),
   )
     .sort((a, b) => {
+      const byUnit = a.unit.localeCompare(b.unit);
+      if (byUnit !== 0) {
+        return byUnit;
+      }
       const byAgency = a.agencyName.localeCompare(b.agencyName);
       if (byAgency !== 0) {
         return byAgency;
@@ -469,6 +502,7 @@ export function canTransitionSafeConnectDispatchStatus(
     return {
       allowed: false,
       jobId: job.jobId,
+      unit: job.unit,
       fromStatus,
       toStatus,
       missingRequirements: audit.missingRequirements,
@@ -480,6 +514,7 @@ export function canTransitionSafeConnectDispatchStatus(
     return {
       allowed: false,
       jobId: job.jobId,
+      unit: job.unit,
       fromStatus,
       toStatus,
       missingRequirements: audit.missingRequirements,
@@ -495,6 +530,7 @@ export function canTransitionSafeConnectDispatchStatus(
     return {
       allowed: false,
       jobId: job.jobId,
+      unit: job.unit,
       fromStatus,
       toStatus,
       missingRequirements: audit.missingRequirements,
@@ -507,6 +543,7 @@ export function canTransitionSafeConnectDispatchStatus(
     return {
       allowed: false,
       jobId: job.jobId,
+      unit: job.unit,
       fromStatus,
       toStatus,
       missingRequirements: audit.missingRequirements,
@@ -517,6 +554,7 @@ export function canTransitionSafeConnectDispatchStatus(
   return {
     allowed: true,
     jobId: job.jobId,
+    unit: job.unit,
     fromStatus,
     toStatus,
     missingRequirements: audit.missingRequirements,
@@ -539,6 +577,7 @@ export function buildSafeConnectProofAuditRecord(params: {
   return {
     recordId: params.recordId,
     jobId: params.job.jobId,
+    unit: params.job.unit,
     caseOrDocketRef: params.job.caseOrDocketRef,
     agencyName: params.job.agencyName,
     agencyTier: params.job.agencyTier,
