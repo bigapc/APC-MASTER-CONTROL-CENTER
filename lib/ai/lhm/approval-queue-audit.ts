@@ -17,7 +17,7 @@ export function buildApprovalQueueAuditSnapshot(
   packets: readonly HumanApprovalPacket[],
 ): ApprovalQueueAuditSnapshot {
   const reports = packets.map((packet) =>
-    inspectApprovalPacket(packets, packet.packetId),
+    inspectApprovalPacket([packet], packet.packetId),
   );
   const unsafePacketIds = reports
     .filter((report) => !report.isSafeDraftPacket)

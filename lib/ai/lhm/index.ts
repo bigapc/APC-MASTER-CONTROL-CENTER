@@ -11,3 +11,6 @@ export * from './approval-packet-inspector.ts';
 export * from './approval-queue-audit.ts';
 export * from './companion-queue-breakdown.ts';
 export * from './scope-queue-breakdown.ts';
+export * from './queue-readiness-snapshot.ts';
+export * from './queue-priority-ranker.ts';
+export * from './approval-packet-partition.ts';

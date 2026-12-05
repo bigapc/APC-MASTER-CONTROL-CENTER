@@ -89,3 +89,22 @@ test('treats an empty queue as safe and returns summaries for all companions', (
     ['LHM', 'HERMES', 'MISSION_INTELLIGENCE'],
   );
 });
+
+test('inspects duplicate packet IDs independently in the audit', () => {
+  const safePacket = createDraftApprovalPacket({
+    packetId: 'pkt-duplicate-audit',
+    companion: 'LHM',
+    proposedAction: 'Safe draft',
+    targetScope: 'leadership',
+  });
+  const unsafePacket: HumanApprovalPacket = {
+    ...safePacket,
+    autoExecuted: true as unknown as false,
+  };
+
+  const snapshot = buildApprovalQueueAuditSnapshot([safePacket, unsafePacket]);
+
+  assert.equal(snapshot.safeDraftPacketCount, 1);
+  assert.deepEqual(snapshot.unsafePacketIds, ['pkt-duplicate-audit']);
+  assert.equal(snapshot.allPacketsSafe, false);
+});
