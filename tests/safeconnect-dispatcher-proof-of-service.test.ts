@@ -2,10 +2,13 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   auditProofOfService,
+  buildSafeConnectProofAuditRecord,
   buildSafeConnectAgencyOfficerWorkloadSummary,
   buildSafeConnectDispatcherQueue,
+  canTransitionSafeConnectDispatchStatus,
   computeDispatchUrgencyScore,
   filterSafeConnectDispatchJobs,
+  transitionSafeConnectDispatchStatus,
   type SafeConnectDispatchJob,
   type SafeConnectProofEvidence,
 } from '../lib/safeconnect/dispatcher-proof-of-service.ts';
@@ -415,5 +418,153 @@ describe('SafeConnect dispatcher queue', () => {
       totalPairs: 0,
       totalJobs: 0,
     });
+  });
+
+  it('validates dispatch transitions and requires complete proof before filing', () => {
+    const queuedIncomplete = makeJob({
+      jobId: 'job-transition-incomplete',
+      status: 'QUEUED',
+      proof: { method: 'NONE' },
+    });
+    const incompleteFiling = canTransitionSafeConnectDispatchStatus(
+      queuedIncomplete,
+      'VERIFIED_FILED',
+    );
+    assert.equal(incompleteFiling.allowed, false);
+    assert.ok(
+      incompleteFiling.missingRequirements.includes('verification_method'),
+    );
+
+    const validQueued = makeJob({
+      jobId: 'job-transition-valid-queued',
+      status: 'QUEUED',
+      proof: completeProof(),
+    });
+    assert.equal(
+      canTransitionSafeConnectDispatchStatus(validQueued, 'VERIFIED_FILED')
+        .allowed,
+      false,
+    );
+
+    const validSubmitted = makeJob({
+      jobId: 'job-transition-valid-submitted',
+      status: 'PROOF_SUBMITTED',
+      proof: completeProof(),
+    });
+    assert.equal(
+      canTransitionSafeConnectDispatchStatus(validSubmitted, 'VERIFIED_FILED')
+        .allowed,
+      true,
+    );
+    assert.equal(
+      canTransitionSafeConnectDispatchStatus(validSubmitted, 'PROOF_SUBMITTED')
+        .allowed,
+      false,
+    );
+  });
+
+  it('transitions immutably and records proof audit metadata', () => {
+    const sourceJob: SafeConnectDispatchJob = Object.freeze(
+      makeJob({
+        jobId: 'job-transition-audit',
+        caseOrDocketRef: '62-CR-26-7001',
+        agencyName: 'Court Compliance Unit',
+        agencyTier: 'COURT_COMPLIANCE',
+        targetJurisdiction: 'Ramsey County, MN',
+        status: 'PROOF_SUBMITTED',
+        proof: completeProof(),
+      }),
+    );
+    const result = transitionSafeConnectDispatchStatus(
+      sourceJob,
+      'VERIFIED_FILED',
+      {
+        recordId: 'audit-job-1',
+        actorRole: 'COMPLIANCE_AUDITOR',
+        actorId: 'auditor-12',
+        recordedAtIso: '2026-12-05T12:15:00.000Z',
+        notes: 'Proof reviewed and accepted.',
+      },
+    );
+
+    assert.equal(result.ok, true);
+    if (!result.ok) {
+      return;
+    }
+
+    assert.equal(sourceJob.status, 'PROOF_SUBMITTED');
+    assert.equal(result.job.status, 'VERIFIED_FILED');
+    assert.notStrictEqual(result.job, sourceJob);
+    assert.notStrictEqual(
+      result.job.proof.gpsCoordinates,
+      sourceJob.proof.gpsCoordinates,
+    );
+    assert.deepEqual(result.auditRecord, {
+      recordId: 'audit-job-1',
+      jobId: 'job-transition-audit',
+      caseOrDocketRef: '62-CR-26-7001',
+      agencyName: 'Court Compliance Unit',
+      agencyTier: 'COURT_COMPLIANCE',
+      targetJurisdiction: 'Ramsey County, MN',
+      actorRole: 'COMPLIANCE_AUDITOR',
+      actorId: 'auditor-12',
+      fromStatus: 'PROOF_SUBMITTED',
+      toStatus: 'VERIFIED_FILED',
+      verificationMethod: 'DIRECT_HANDOFF',
+      isCourtCompliantCandidate: true,
+      missingRequirements: [],
+      recordedAtIso: '2026-12-05T12:15:00.000Z',
+      notes: 'Proof reviewed and accepted.',
+    });
+
+    const denied = transitionSafeConnectDispatchStatus(
+      sourceJob,
+      'QUEUED',
+      {
+        recordId: 'audit-job-denied',
+        actorRole: 'DISPATCHER',
+        actorId: 'dispatcher-1',
+        recordedAtIso: '2026-12-05T12:20:00.000Z',
+        notes: 'Attempted disallowed transition.',
+      },
+    );
+    assert.equal(denied.ok, false);
+    if (!denied.ok) {
+      assert.equal(denied.validation.allowed, false);
+    }
+  });
+
+  it('builds standalone proof audit records for incomplete evidence', () => {
+    const job = makeJob({
+      jobId: 'job-standalone-audit',
+      caseOrDocketRef: '62-CV-26-8001',
+      agencyName: 'Municipal Service Desk',
+      agencyTier: 'MUNICIPAL_OPERATIONS',
+      targetJurisdiction: 'Saint Paul, MN',
+      proof: { method: 'NONE' },
+    });
+
+    const record = buildSafeConnectProofAuditRecord({
+      recordId: 'audit-standalone-1',
+      job,
+      fromStatus: 'EN_ROUTE',
+      toStatus: 'PROOF_SUBMITTED',
+      actorRole: 'COURIER',
+      actorId: 'courier-44',
+      recordedAtIso: '2026-12-05T12:30:00.000Z',
+      notes: 'Submitted incomplete proof for review.',
+    });
+
+    assert.equal(record.jobId, job.jobId);
+    assert.equal(record.fromStatus, 'EN_ROUTE');
+    assert.equal(record.toStatus, 'PROOF_SUBMITTED');
+    assert.equal(record.verificationMethod, 'NONE');
+    assert.equal(record.isCourtCompliantCandidate, false);
+    assert.deepEqual(record.missingRequirements, [
+      'verification_method',
+      'proof_timestamp',
+      'courier_or_officer_id',
+      'valid_gps_coordinates',
+    ]);
   });
 });
